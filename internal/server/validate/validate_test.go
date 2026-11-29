@@ -44,3 +44,12 @@ func TestPlainTargetsStillValid(t *testing.T) {
 		t.Fatalf("tcp with plain IP rejected: %v", err)
 	}
 }
+
+// tcp/udp targets may carry the port inline ("host:port") — jobs strips it
+// before calling Check, but Check itself must not reject the combined form
+// when the port is passed through.
+func TestTCPPortEmbeddedInTarget(t *testing.T) {
+	if err := Check("tcp", "116.203.198.13", 22); err != nil {
+		t.Fatalf("tcp host+port param rejected: %v", err)
+	}
+}

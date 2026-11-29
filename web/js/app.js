@@ -370,10 +370,20 @@ function switch_tool(tool, btn) {
     var target = inputVal || TARGET_IP;
     var port = 0;
     if (tool === 'tcp' || tool === 'udp') {
-      var inp = prompt('Port to check:', '443');
-      if (inp === null) return;
-      port = parseInt(inp, 10) || 0;
-      if (port < 1 || port > 65535) { alert('Invalid port'); return; }
+      // `host:port` (or `[v6]:port`) in the input is the whole request — no extra prompt
+      var pm = target.match(/^(.+):(\d{1,5})$/);
+      if (pm && parseInt(pm[2], 10) >= 1 && parseInt(pm[2], 10) <= 65535 &&
+          // bare IPv6 (many colons, no brackets) must not match "port=last group"
+          (pm[1].indexOf(':') === -1 || pm[1].charAt(0) === '[')) {
+        target = pm[1].replace(/^\[|\]$/g, ''); // strip IPv6 brackets if any
+        port = parseInt(pm[2], 10);
+      }
+      if (port === 0) {
+        var inp = prompt('Port to check:', '443');
+        if (inp === null) return;
+        port = parseInt(inp, 10) || 0;
+        if (port < 1 || port > 65535) { alert('Invalid port'); return; }
+      }
     }
     // reset header sort indicator like a fresh check
     var prev = document.querySelector('table.ping thead th.dir-u, table.ping thead th.dir-d');
@@ -637,16 +647,32 @@ function errSpan(text, full) {
   return '<span class="error"' + title + '>' + escapeHtml(shown) + '</span>';
 }
 
+// raw node errors ("dial tcp 1.2.3.4:443: connect: connection refused") are
+// for the hover tooltip; the cell shows a short classified label instead.
+function shortError(err) {
+  var e = String(err || '').toLowerCase();
+  if (!e) return 'error';
+  if (e.indexOf('refused') >= 0) return 'refused';
+  if (e.indexOf('timeout') >= 0 || e.indexOf('i/o timeout') >= 0 || e.indexOf('packets lost') >= 0) return 'timeout';
+  if (e.indexOf('no route to host') >= 0) return 'no route';
+  if (e.indexOf('unreachable') >= 0) return 'unreachable';
+  if (e.indexOf('permission denied') >= 0 || e.indexOf('not permitted') >= 0) return 'no permission';
+  if (e.indexOf('blocked') >= 0) return 'blocked';
+  var t = String(err);
+  return t.length > 40 ? t.slice(0, 40) + '…' : t;
+}
+
 function fmt_live_result(n) {
   var d = n.data || {};
   if (live.tool === 'xray') {
     // keep '0 / 0' out of the Result column: xray has no packet counts
-    if (n.status === 'error' || n.status === 'timeout') return errSpan(n.error || 'timeout', true);
+    if (n.status === 'error' || n.status === 'timeout') return errSpan(shortError(n.error) || 'timeout', true);
     return 'OK';
   }
   if (n.status === 'timeout') return errSpan('timeout');
   if (n.status === 'error') {
-    return errSpan(d.received != null ? d.received + ' / ' + d.total : '0 / 0', true);
+    if (live.tool === 'ping') return errSpan('0 / 4', true); // packets sent, none received
+    return errSpan(shortError(n.error), true);
   }
   switch (live.tool) {
     case 'ping': return (d.received != null ? d.received + ' / ' + d.total : '—');
@@ -660,7 +686,9 @@ function fmt_live_result(n) {
 
 function fmt_live_rtt(n) {
   var d = n.data || {};
-  if (n.status === 'error' || n.status === 'timeout') return errSpan(n.error || 'no response', true);
+  if (n.status === 'error' || n.status === 'timeout') {
+    return errSpan(n.status === 'timeout' ? 'timeout' : shortError(n.error), true);
+  }
   if (live.tool === 'xray') {
     // single tunneled-request delay, like dns — no switch case matches,
     // so format it here as whole milliseconds

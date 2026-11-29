@@ -11,6 +11,8 @@ import (
 	"log"
 	"net"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,6 +56,15 @@ func New(st *store.Store, h *hub.Hub, gr *geo.Resolver) *Dispatcher {
 // Create runs a new check across the fleet and returns its id plus the
 // assigned nodes. includeTrial lets fresh nodes participate too.
 func (d *Dispatcher) Create(probe, target string, port, maxNodes int, includeTrial bool) (store.Check, []string, error) {
+	// tcp/udp accept the port embedded in the target ("host:port") when no
+	// explicit port was given — the UI sends `116.203.198.13:22` this way.
+	if port == 0 && (probe == proto.ProbeTCP || probe == proto.ProbeUDP) {
+		if h, p, err := net.SplitHostPort(strings.TrimSpace(target)); err == nil && h != "" {
+			if pp, perr := strconv.Atoi(p); perr == nil && pp > 0 && pp <= 65535 {
+				target, port = h, pp
+			}
+		}
+	}
 	if err := validate.Check(probe, target, port); err != nil {
 		return store.Check{}, nil, err
 	}
