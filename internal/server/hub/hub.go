@@ -24,10 +24,13 @@ import (
 
 const (
 	writeWait  = 10 * time.Second
-	pongWait   = 60 * time.Second
 	pingPeriod = 30 * time.Second
 	sendBuffer = 64
 )
+
+// pongWait is how long a node connection may stay silent before it is
+// dropped. A var so tests can shrink it.
+var pongWait = 60 * time.Second
 
 // NodeConn is one connected donated node.
 type NodeConn struct {
@@ -176,19 +179,21 @@ func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	remoteIP := extractIP(r)
 
 	defer conn.Close()
 
 	// --- handshake ---
-	conn.SetReadDeadline(time.Now().Add(pongWait))
+	setKeepalive(conn)
 	var hello proto.Hello
 	if err := conn.ReadJSON(&hello); err != nil || hello.Type != proto.TypeHello {
 		wsWriteError(conn, "expected hello")
 		return
 	}
 
-	nodeConn, welcome, err := h.register(hello, remoteIP)
+	// The effective IP needs hello (client-reported public IP), so it is
+	// resolved after the handshake; RemoteAddr stays valid for the request.
+	effIP, ipSource := effectiveIP(hello, r)
+	nodeConn, welcome, err := h.register(hello, effIP)
 	if err != nil {
 		wsWriteError(conn, err.Error())
 		return
@@ -205,15 +210,10 @@ func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	h.conns[nodeConn.ID] = nodeConn
 	h.mu.Unlock()
-	log.Printf("hub: node %s connected (%s/%s, %s %s, status=%s)", nodeConn.ID[:8],
-		nodeConn.OS, nodeConn.Arch, nodeConn.Location.Country, nodeConn.Location.City, welcome.Status)
+	log.Printf("hub: node %s connected (%s/%s, %s %s, status=%s, ip=%s via %s)", nodeConn.ID[:8],
+		nodeConn.OS, nodeConn.Arch, nodeConn.Location.Country, nodeConn.Location.City, welcome.Status, effIP, ipSource)
 
-	defer func() {
-		h.mu.Lock()
-		delete(h.conns, nodeConn.ID)
-		h.mu.Unlock()
-		log.Printf("hub: node %s disconnected", nodeConn.ID[:8])
-	}()
+	defer h.unregister(nodeConn)
 
 	go h.writePump(nodeConn, conn)
 
@@ -237,6 +237,18 @@ func (h *Hub) HandleWS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// setKeepalive arms the read deadline for the handshake and makes every
+// pong from the node extend it again. gorilla's default pong handler does
+// nothing, so without the handler a node that sends no result — i.e. runs
+// no task — within pongWait is disconnected even though its ping/pong
+// keepalives are perfectly healthy; it then reconnects in a loop.
+func setKeepalive(conn *websocket.Conn) {
+	conn.SetReadDeadline(time.Now().Add(pongWait))
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(pongWait))
+	})
+}
+
 func (h *Hub) writePump(c *NodeConn, conn *websocket.Conn) {
 	ticker := time.NewTicker(pingPeriod)
 	defer ticker.Stop()
@@ -256,6 +268,20 @@ func (h *Hub) writePump(c *NodeConn, conn *websocket.Conn) {
 			}
 		}
 	}
+}
+
+// unregister removes the connection from the live map — but only when it is
+// still the registered one. A fast-reconnecting node (flaky mobile networks
+// are common) can already have replaced this connection with a newer one;
+// deleting the key unconditionally would drop the fresh connection from
+// PickNodes/ReleaseTask until the next reconnect.
+func (h *Hub) unregister(c *NodeConn) {
+	h.mu.Lock()
+	if cur, ok := h.conns[c.ID]; ok && cur == c {
+		delete(h.conns, c.ID)
+	}
+	h.mu.Unlock()
+	log.Printf("hub: node %s disconnected", c.ID[:8])
 }
 
 // register authenticates (or creates) the node and returns its connection
@@ -352,6 +378,48 @@ func extractIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// publicIP parses s and returns its canonical form only when it is public.
+func publicIP(s string) string {
+	ip := net.ParseIP(strings.TrimSpace(s))
+	if ip == nil {
+		return ""
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4 // normalize IPv4-mapped
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return ""
+	}
+	return ip.String()
+}
+
+// effectiveIP picks the IP used for geo resolution. Client-supplied
+// candidates are trusted only while the connection comes from a
+// local/private peer: a node whose socket peer is already public has no way
+// to prove a different public IP, so honouring its claim there would let
+// every directly connected node forge its geography.
+//   - the client-reported public IP (echo-service detection) covers nodes
+//     behind NAT or on the same host as the server, whose peer is
+//     loopback/private and would otherwise resolve to "Local Network";
+//   - a public XFF first hop covers nodes arriving through a local proxy;
+//   - otherwise RemoteAddr is used as-is.
+func effectiveIP(hello proto.Hello, r *http.Request) (ip, source string) {
+	connIP := extractIP(r)
+	peer := net.ParseIP(connIP)
+	if peer != nil && (peer.IsLoopback() || peer.IsPrivate() || peer.IsLinkLocalUnicast() || peer.IsUnspecified()) {
+		if p := publicIP(strings.TrimSpace(hello.PublicIP)); p != "" {
+			return p, "client-reported"
+		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			first := strings.TrimSpace(strings.Split(xff, ",")[0]) // first hop
+			if p := publicIP(first); p != "" {
+				return p, "proxy-header"
+			}
+		}
+	}
+	return connIP, "conn"
 }
 
 func wsWrite(conn *websocket.Conn, buf []byte) error {

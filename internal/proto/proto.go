@@ -30,6 +30,7 @@ type Hello struct {
 	Arch         string   `json:"arch"`
 	NodeID       string   `json:"node_id,omitempty"`
 	Token        string   `json:"token,omitempty"`
+	PublicIP     string   `json:"public_ip,omitempty"` // client-detected public IP (best effort)
 	Capabilities []string `json:"capabilities"`
 }
 

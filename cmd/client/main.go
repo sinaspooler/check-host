@@ -20,6 +20,7 @@ import (
 
 	"github.com/sinaspooler/check-host/internal/proto"
 	"github.com/sinaspooler/check-host/internal/probes"
+	"github.com/sinaspooler/check-host/internal/publicip"
 )
 
 // defaultServerURL can be baked at build time:
@@ -132,13 +133,47 @@ func dialerFor(insecureTLS bool) *websocket.Dialer {
 	return d
 }
 
+// wsConn serializes all writes to the shared websocket connection.
+// gorilla/websocket permits exactly one concurrent writer per connection:
+// overlapping WriteJSON calls panic ("concurrent write to websocket
+// connection") or corrupt frames, so every write — handshake and task
+// results alike — goes through this mutex.
+type wsConn struct {
+	mu sync.Mutex
+	c  *websocket.Conn
+}
+
+func (w *wsConn) writeJSON(v any) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.c.WriteJSON(v)
+}
+
+// readJSON forwards to the underlying connection; reads stay on the single
+// read-loop goroutine, so unlike writes they need no lock.
+func (w *wsConn) readJSON(v any) error {
+	return w.c.ReadJSON(v)
+}
+
 func runOnce(server string, cfg *nodeConfig, insecureTLS bool) error {
-	conn, _, err := dialerFor(insecureTLS).Dial(server, nil)
+	rawConn, _, err := dialerFor(insecureTLS).Dial(server, nil)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer rawConn.Close()
+	conn := &wsConn{c: rawConn}
 	log.Printf("connected")
+
+	// Best-effort public IP detection, deliberately after Dial: echo
+	// services being down or slow only leaves the field empty instead of
+	// breaking the connection.
+	publicIP := ""
+	if ip, via, err := publicip.Detect(); err != nil {
+		log.Printf("warning: public IP detection failed: %v", err)
+	} else {
+		publicIP = ip
+		log.Printf("public IP: %s (via %s)", ip, via)
+	}
 
 	// handshake
 	hello := proto.Hello{
@@ -148,14 +183,15 @@ func runOnce(server string, cfg *nodeConfig, insecureTLS bool) error {
 		Arch:         runtime.GOARCH,
 		NodeID:       cfg.NodeID,
 		Token:        cfg.Token,
+		PublicIP:     publicIP,
 		Capabilities: probes.Names(),
 	}
-	if err := conn.WriteJSON(hello); err != nil {
+	if err := conn.writeJSON(hello); err != nil {
 		return err
 	}
 
 	var welcome proto.Welcome
-	if err := conn.ReadJSON(&welcome); err != nil {
+	if err := conn.readJSON(&welcome); err != nil {
 		return err
 	}
 	if welcome.Type != proto.TypeWelcome {
@@ -177,7 +213,7 @@ func runOnce(server string, cfg *nodeConfig, insecureTLS bool) error {
 	// server pushes tasks; read them all
 	for {
 		var task proto.Task
-		if err := conn.ReadJSON(&task); err != nil {
+		if err := conn.readJSON(&task); err != nil {
 			wg.Wait()
 			return err
 		}
@@ -189,7 +225,7 @@ func runOnce(server string, cfg *nodeConfig, insecureTLS bool) error {
 		go func(t proto.Task) {
 			defer func() { <-sem; wg.Done() }()
 			res := execute(t)
-			if err := conn.WriteJSON(res); err != nil {
+			if err := conn.writeJSON(res); err != nil {
 				log.Printf("send result failed: %v", err)
 			}
 		}(task)
