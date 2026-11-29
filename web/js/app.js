@@ -1,0 +1,599 @@
+// check-host.net clone — frontend demo (no backend; results are simulated)
+// Node list & per-node metadata mirror the public check-host.net node table.
+
+var NODES = [
+  ["at", "Austria, Vienna", "at1", "185.224.3.111", "Digital Realty VIE2", "PipeHost", "AS64457"],
+  ["az", "Azerbaijan, Baku", "az1", "95.86.162.19", "JEZA CLOUD LLC", "jezahost", "AS218452"],
+  ["br", "Brazil, Sao Paulo", "br1", "45.162.230.209", "Qnax Data Center do Brasil", "Qnax", "AS268581"],
+  ["bg", "Bulgaria, Sofia", "bg1", "93.123.16.89", "TELEPOINT", "OHOST.BG LLC", "AS9028"],
+  ["ca", "Canada, Vancouver", "ca1", "198.135.169.20", "Cologix VAN3", "Soraxus Networks Inc.", "AS396993"],
+  ["fr", "France, Paris", "fr2", "195.154.114.92", "Scaleway DC2", "ABCVG.net", "AS12876"],
+  ["de", "Germany, Frankfurt", "de4", "185.37.147.117", "Frankfurt am Main (FRA1)", "meerfarbig", "AS34549"],
+  ["de", "Germany, Langen", "de2", "185.244.28.180", "Tornado Datacenter", "1337 Hosting", "AS212000"],
+  ["de", "Germany, Nuremberg", "de1", "142.132.174.167", "Hetzner Nuremberg (NBG1)", "WAIcore", "AS24940"],
+  ["hk", "Hong Kong, Hong Kong", "hk1", "141.98.234.68", "China Telecom Global", "4VPS.su", "AS207713"],
+  ["hu", "Hungary, Nyiregyhaza", "hu1", "45.9.168.235", "GIGANET", "MAXKO Hosting", "AS211619"],
+  ["is", "Iceland, Reykjavik", "is1", "151.243.181.239", "Verne Global", "PerLod", "AS57043"],
+  ["in", "India, Mumbai", "in1", "185.2.49.57", "Yotta NM1", "Serververse", "AS218984"],
+  ["in", "India, Rajpura", "in2", "162.141.0.13", "Netpool DC1", "Netpool", "AS215228"],
+  ["id", "Indonesia, Jakarta", "id1", "178.83.180.17", "APJII-Cyber JAKARTA", "Atlantic-Server", "AS200177"],
+  ["id", "Indonesia, Jakarta", "id2", "103.42.116.205", "Gedung Cyber", "Dihostingin", "AS141968"],
+  ["ir", "Iran, Isfahan", "ir2", "195.182.38.164", "Poshtvar ServerDC", "Poshtvar Server", "AS209279"],
+  ["ir", "Iran, Qom", "ir6", "45.135.242.142", "Noor-IDC", "9craft.ir", "AS206596"],
+  ["ir", "Iran, Shiraz", "ir3", "77.104.108.3", "TIC, SC2", "Mizbandade", "AS213953"],
+  ["ir", "Iran, Shiraz", "ir4", "195.234.80.20", "Shiraz Electronic Tower Data Center", "AbrishamCLOUD", "AS212077"],
+  ["ir", "Iran, Tehran", "ir1", "185.105.238.209", "Netiran Data Center-DC3", "Netiran Data Center", "AS47430"],
+  ["ir", "Iran, Tehran", "ir5", "88.135.75.5", "Mahan Cloud DC", "Mahan Cloud", "AS214431"],
+  ["ir", "Iran, Tehran", "ir7", "91.102.127.2", "Pishgaman Data Center", "Varesh Cloud", "AS213727"],
+  ["ir", "Iran, Tehran", "ir8", "178.239.146.199", "Respina Tehran", "Pasargadmizban", "AS214361"],
+  ["il", "Israel, Netanya", "il2", "195.211.24.52", "Cloudlease Netanya Israel", "CLOUDLEASE", "AS206446"],
+  ["il", "Israel, Tel Aviv", "il1", "94.154.123.196", "Bezeq international", "CLOUDLEASE", "AS206446"],
+  ["it", "Italy, Milan", "it2", "185.25.204.60", "Servereasy S.R.L. (Milano - via Enrico Fermi 51)", "GameHosting Italia", "AS60798"],
+  ["it", "Italy, Milan", "it3", "185.119.19.182", "Seeweb Srl (Milano - via Caldera 21)", "LAKENETWORKS", "AS6517"],
+  ["jp", "Japan, Tokyo", "jp1", "103.214.169.52", "Colt TDC1", "SiCloud", "AS149042"],
+  ["kz", "Kazakhstan, Karaganda", "kz1", "185.120.77.165", "Kazakhtelecom", "gohost.kz", "AS203087"],
+  ["md", "Moldova, Chisinau", "md1", "178.17.171.235", "Trabia Network", "Trabia Network", "AS43289"],
+  ["nl", "Netherlands, Amsterdam", "nl1", "185.209.161.145", "BIT", "King-Servers", "AS14576"],
+  ["nl", "Netherlands, Meppel", "nl2", "195.211.27.85", "Serverius DC2", "CLOUDLEASE", "AS206446"],
+  ["pl", "Poland, Warsaw", "pl1", "31.77.75.63", "Mevspace 2", "Atoro Hosting", "AS207208"],
+  ["pl", "Poland, Warsaw", "pl2", "195.137.244.1", "Equnix WA1", "Hostiko", "AS214379"],
+  ["pt", "Portugal, Viana", "pt1", "185.83.213.25", "CLOUDITY", "CLOUDITY", "AS44222"],
+  ["ro", "Romania, Bucharest", "ro1", "107.149.201.15", "NXDATA-1", "NeoHost", "AS211281"],
+  ["ru", "Russia, Moscow", "ru1", "185.130.104.238", "Telenet", "King-Servers", "AS14576"],
+  ["ru", "Russia, Saint Petersburg", "ru3", "95.215.108.62", "Xelent", "4VPS.su", "AS207713"],
+  ["rs", "Serbia, Belgrade", "rs1", "194.146.57.64", "CETIN", "mCloud", "AS35779"],
+  ["sg", "Singapore, Singapore", "sg1", "217.15.166.168", "Contabo Singapore Data Center", "SpaceCore", "AS141995"],
+  ["si", "Slovenia, Maribor", "si1", "83.143.119.103", "T2 Datacenter", "PipeHost", "AS49592"],
+  ["es", "Spain, Barcelona", "es2", "194.26.100.165", "Templus Barcelona DC", "CubePath", "AS26141"],
+  ["es", "Spain, Madrid", "es1", "78.40.111.151", "Cogent Madrid DC", "Hostealo.es", "AS215691"],
+  ["se", "Sweden, Stockholm", "se1", "143.246.193.61", "Inleed Stockholm", "Alexhost SRL", "AS200019"],
+  ["se", "Sweden, Stockholm", "se2", "195.137.245.1", "Obenet", "Hostiko", "AS214379"],
+  ["ch", "Switzerland, Zurich", "ch1", "141.255.165.104", "Private Layer", "Swiss-VPS", "AS51852"],
+  ["ch", "Switzerland, Zurich", "ch2", "81.6.41.187", "Residential (Init7 Fiber)", "Init7", "AS13030"],
+  ["tr", "Turkey, Istanbul", "tr1", "185.23.17.21", "TAYNET DC", "TAYNET", "AS211557"],
+  ["tr", "Turkey, Istanbul", "tr2", "77.92.151.181", "Datacasa DC IST-1", "Netlen", "AS44620"],
+  ["gb", "UK, London", "uk1", "107.181.134.162", "Equinix London LD5", "YottaSrc", "AS213535"],
+  ["ua", "Ukraine, Khmelnytskyi", "ua1", "185.86.77.126", "GMhost", "GMhost", "AS201094"],
+  ["ua", "Ukraine, Kyiv", "ua3", "145.224.101.182", "Starlink", "h2.nexus", "AS14593"],
+  ["us", "USA, Atlanta", "us3", "147.45.60.14", "55 Marietta", "4VPS.su", "AS215540"],
+  ["us", "USA, Dallas", "us2", "64.72.205.76", "Evocative 4/Carrier-1", "FreakHosting", "AS215703"],
+  ["us", "USA, Los Angeles", "us1", "38.145.202.12", "Enzu LAX4", "BudgetVM", "AS18978"],
+  ["us", "USA, Miami", "us4", "157.254.174.204", "DataBank MI1", "CubePath", "AS26141"],
+  ["us", "USA, New York", "us5", "162.217.248.181", "PureVoltage NY DC", "YottaSrc", "AS213535"],
+  ["vn", "Vietnam, Ho Chi Minh City", "vn1", "45.252.248.142", "FPT FTI District 7", "AZDIGI", "AS63760"]
+];
+
+// Demo rtt data (ms): values from the reference screenshot for the visible rows,
+// plausible values for the rest.
+var DEMO_RTT = {
+  at1: [8.8, 8.9, 8.9], az1: [77.1, 77.5, 78.3], br1: [198.5, 201.3, 205.5], bg1: [26.7, 26.8, 27.0],
+  ca1: [140.9, 142.0, 145.3], fr2: [13.2, 13.4, 13.8], de4: [4.3, 4.5, 4.6], de2: [4.1, 4.2, 4.5],
+  de1: [0.7, 1.1, 2.1], hk1: [183.6, 183.7, 183.8], hu1: [20.8, 21.6, 22.4], is1: [45.1, 47.1, 52.2],
+  in1: [199.1, 199.3, 199.4], in2: [196.9, 197.4, 197.9], id1: [164.8, 164.9, 165.0], id2: [164.1, 164.2, 164.3],
+  ir2: [85.1, 85.5, 85.9], ir6: [81.2, 81.8, 82.2], ir3: [116.7, 121.9, 125.7], ir4: [89.8, 90.2, 91.1],
+  ir1: [84.0, 84.0, 84.1], ir5: [71.3, 72.5, 75.4], ir7: [90.2, 91.5, 93.0], ir8: [89.9, 91.0, 91.8],
+  il2: [62.4, 63.1, 64.0], il1: [68.9, 69.5, 70.3], it2: [14.8, 15.2, 15.7], it3: [16.2, 16.6, 17.1],
+  jp1: [229.3, 231.0, 233.8], kz1: [92.5, 93.8, 95.1], md1: [33.4, 34.0, 34.9], nl1: [6.9, 7.2, 7.6],
+  nl2: [8.4, 8.8, 9.3], pl1: [24.6, 25.1, 25.8], pl2: [23.9, 24.5, 25.2], pt1: [44.7, 45.3, 46.0],
+  ro1: [36.8, 37.4, 38.1], ru1: [54.2, 55.0, 56.1], ru3: [47.9, 48.6, 49.4], rs1: [27.3, 28.0, 28.9],
+  sg1: [176.4, 177.9, 179.5], si1: [18.6, 19.1, 19.8], es2: [33.1, 33.8, 34.6], es1: [37.2, 37.9, 38.8],
+  se1: [29.5, 30.1, 30.9], se2: [31.2, 31.8, 32.6], ch1: [12.1, 12.6, 13.2], ch2: [11.4, 11.9, 12.5],
+  tr1: [48.3, 49.0, 49.9], tr2: [52.6, 53.4, 54.3], uk1: [17.8, 18.3, 18.9], ua1: [41.5, 42.2, 43.0],
+  ua3: [44.0, 44.8, 45.7], us3: [112.4, 113.6, 115.0], us2: [128.9, 130.2, 131.8], us1: [147.3, 148.8, 150.6],
+  us4: [134.6, 135.9, 137.4], us5: [98.7, 99.9, 101.3], vn1: [241.5, 243.8, 246.2]
+};
+
+var TARGET_IP = '116.203.198.13';
+var current_tool = 'ping';
+var fill_timers = [];
+
+/* ---------- table rendering ---------- */
+
+function result_data(node, tool) {
+  var r = DEMO_RTT[node[2]];
+  if (tool === 'ping') {
+    return { result: '4 / 4', rtt: r[0].toFixed(1) + ' / ' + r[1].toFixed(1) + ' / ' + r[2].toFixed(1) + ' ms', ip: TARGET_IP };
+  }
+  if (tool === 'http') {
+    var t = [(r[0] * 3 / 1000).toFixed(3), (r[1] * 3 / 1000).toFixed(3), (r[2] * 3 / 1000).toFixed(3)].join(' / ') + ' s';
+    return { result: '200 OK', rtt: t, ip: TARGET_IP };
+  }
+  if (tool === 'tcp' || tool === 'udp') {
+    var t2 = [(r[0] / 4).toFixed(1), (r[1] / 4).toFixed(1), (r[2] / 4).toFixed(1)].join(' / ') + ' ms';
+    return { result: '1 / 1', rtt: t2, ip: TARGET_IP };
+  }
+  // dns
+  return { result: TARGET_IP, rtt: (r[1] / 10).toFixed(1) + ' ms', ip: node[3] };
+}
+
+function row_html(node) {
+  var flag = node[0], loc = node[1], short = node[2], ip = node[3], dc = node[4], isp = node[5], as = node[6];
+  var flagImg = (flag && flag !== 'xx')
+    ? '<img class="flag inline" src="images/flags2/' + escapeHtml(flag) + '.svg" alt="' + escapeHtml(flag) + '" /> '
+    : '';
+  var pop;
+  if (live.available) {
+    pop =
+      '<div class="popover_container hidden z-50 absolute bg-prewhite dark:bg-zinc-700 border border-gray-300 dark:border-zinc-500 rounded-sm overflow-visible p-1" id="popover_id_' + short + '">' +
+        '<div class="popover_content bg-white dark:bg-zinc-700 text-sm"><div class="flex-auto w-full">' +
+          '<table class="table-auto w-full">' +
+            '<tr><td>Node ID</td><td>' + escapeHtml(short) + '</td></tr>' +
+            '<tr><td>Location</td><td>' + escapeHtml(loc) + '</td></tr>' +
+            '<tr><td>Target IP</td><td>' + escapeHtml(ip || '…') + '</td></tr>' +
+            (isp ? '<tr><td>ISP</td><td>' + escapeHtml(isp) + '</td></tr>' : '') +
+            (as ? '<tr><td>AS number</td><td>' + escapeHtml(as) + '</td></tr>' : '') +
+          '</table>' +
+        '</div></div>' +
+        '<div class="parrow" data-popper-arrow><div class="parrow-basic"><div class="parrow-border"></div><div class="parrow-bg"></div></div></div>' +
+      '</div>';
+  } else {
+    pop =
+      '<div class="popover_container hidden z-50 absolute bg-prewhite dark:bg-zinc-700 border border-gray-300 dark:border-zinc-500 rounded-sm overflow-visible p-1" id="popover_id_' + short + '">' +
+        '<div class="popover_content bg-white dark:bg-zinc-700 text-sm"><div class="flex-auto w-full">' +
+          '<table class="table-auto w-full">' +
+            '<tr><td>Node</td><td><a href="#" onclick="return false;">' + short + '.node.check-host.net</a></td></tr>' +
+            '<tr><td>IP</td><td><a href="#" onclick="return false;">' + ip + '</a></td></tr>' +
+            '<tr><td>Datacenter</td><td>' + dc + '</td></tr>' +
+            '<tr><td>ISP</td><td>' + isp + '</td></tr>' +
+            '<tr><td>AS number</td><td><a href="#" onclick="return false;">' + as + '</a> <img class="icon-external dark:invert" src="images/external.svg" /> (bgp.tools)</td></tr>' +
+          '</table>' +
+        '</div></div>' +
+        '<div class="parrow" data-popper-arrow><div class="parrow-basic"><div class="parrow-border"></div><div class="parrow-bg"></div></div></div>' +
+      '</div>';
+  }
+  return '<tr data-short="' + short + '">' +
+    '<td class="location whitespace-nowrap"><div class="node_info tooltip"><div class="overflow-hidden text-ellipsis">' +
+      flagImg +
+      '<span class="popover_action cursor-pointer border-dashed border-b border-gray-600 dark:border-gray-400" onclick="open_popover(event, \'' + short + '\')">' + escapeHtml(loc) + '</span>' +
+    '</div>' + pop + '</div></td>' +
+    '<td class="result" id="result_' + short + '"><div class="h-3 preloader"></div></td>' +
+    '<td class="rtt" id="result_rtt_' + short + '"></td>' +
+    '<td id="result_ip_' + short + '"></td>' +
+    '</tr>';
+}
+
+function build_table() {
+  var tbody = document.getElementById('nodes_tbody');
+  var html = '';
+  for (var i = 0; i < NODES.length; i++) html += row_html(NODES[i]);
+  tbody.innerHTML = html;
+}
+
+/* ---------- progressive result fill (like the real check) ---------- */
+
+function clear_fill_timers() {
+  for (var i = 0; i < fill_timers.length; i++) clearTimeout(fill_timers[i]);
+  fill_timers = [];
+}
+
+function start_fill(tool) {
+  clear_fill_timers();
+  for (var i = 0; i < NODES.length; i++) {
+    (function (idx) {
+      // staggered appearance, like nodes answering one after another
+      var delay = 300 + idx * 90 + Math.floor(Math.random() * 80);
+      var t = setTimeout(function () { fill_row(NODES[idx], tool); }, delay);
+      fill_timers.push(t);
+    })(i);
+  }
+}
+
+function fill_row(node, tool) {
+  var short = node[2];
+  var d = result_data(node, tool);
+  var res = document.getElementById('result_' + short);
+  var rtt = document.getElementById('result_rtt_' + short);
+  var ip = document.getElementById('result_ip_' + short);
+  if (!res) return;
+  res.innerHTML = '<div>' + d.result + '</div>';
+  rtt.innerHTML = '<div>' + d.rtt + '</div>';
+  ip.textContent = d.ip;
+}
+
+/* ---------- sorting ---------- */
+
+var sort_state = { col: 'location', dir: 'u' };
+
+function sort_table(th, col) {
+  var dir = (sort_state.col === col && sort_state.dir === 'u') ? 'd' : 'u';
+  var prev = document.querySelector('table.ping thead th.dir-u, table.ping thead th.dir-d');
+  if (prev) prev.classList.remove('dir-u', 'dir-d');
+  th.classList.add('dir-' + dir);
+  sort_state = { col: col, dir: dir };
+  apply_sort();
+}
+
+function sort_key(tr) {
+  var short = tr.getAttribute('data-short');
+  var col = sort_state.col;
+
+  if (live.available) {
+    // live mode: sort by what the row actually shows
+    if (col === 'location') {
+      var row = live.rows[short];
+      return row ? row[1].toLowerCase() : short;
+    }
+    var resText = (tr.querySelector('td.result') || {}).textContent || '';
+    var rttText = (tr.querySelector('td.rtt') || {}).textContent || '';
+    if (col === 'result') {
+      var m = resText.match(/(\d+)\s*\/\s*(\d+)/);
+      var recv = m ? parseInt(m[1], 10) : 0;
+      var avg = parseFloat(rttText.split(' / ')[1]) || 99999;
+      return recv * 100000 - avg; // more received first, then faster
+    }
+    if (col === 'rtt') return parseFloat(rttText.split(' / ')[1]) || 99999;
+    return (tr.querySelector('td:nth-child(4)') || {}).textContent || '';
+  }
+
+  var node = null;
+  for (var i = 0; i < NODES.length; i++) { if (NODES[i][2] === short) { node = NODES[i]; break; } }
+  if (!node) return '';
+  var d = result_data(node, current_tool);
+  if (col === 'location') return node[1].toLowerCase();
+  if (col === 'result') {
+    var m2 = d.result.match(/^(\d+)/);
+    var recv2 = m2 ? parseInt(m2[1], 10) : 0;
+    return recv2 * 100000 - DEMO_RTT[short][1]; // more received first, then faster
+  }
+  if (col === 'rtt') {
+    var parts = d.rtt.split(' / ');
+    return parseFloat(parts[1]) || 0;
+  }
+  return d.ip;
+}
+
+function apply_sort() {
+  var tbody = document.getElementById('nodes_tbody');
+  // only direct rows: the popover info tables contain nested <tr> elements
+  var trs = Array.prototype.filter.call(tbody.children, function (el) { return el.tagName === 'TR'; });
+  var mul = (sort_state.dir === 'u' ? 1 : -1);
+  trs.sort(function (a, b) {
+    var ka = sort_key(a), kb = sort_key(b);
+    return (ka < kb ? -1 : ka > kb ? 1 : 0) * mul;
+  });
+  for (var i = 0; i < trs.length; i++) tbody.appendChild(trs[i]);
+}
+
+/* ---------- node popover ---------- */
+
+function open_popover(ev, short) {
+  ev.stopPropagation();
+  close_popovers();
+  var pop = document.getElementById('popover_id_' + short);
+  if (!pop) return;
+  pop.classList.remove('hidden');
+  // position under the clicked name (popper-style, no library needed)
+  var name = ev.currentTarget;
+  var r = name.getBoundingClientRect();
+  pop.style.position = 'fixed'; // coordinates are viewport-based, survive page scroll
+  pop.style.left = Math.max(8, r.left + r.width / 2 - 110) + 'px';
+  pop.style.top = (r.bottom + 6) + 'px';
+}
+
+function close_popovers() {
+  var pops = document.querySelectorAll('.popover_container');
+  for (var i = 0; i < pops.length; i++) pops[i].classList.add('hidden');
+}
+
+document.addEventListener('click', function (e) {
+  if (!e.target.closest || !e.target.closest('.popover_container')) close_popovers();
+});
+
+/* ---------- misc UI (theme, ads, terminal, tools) ---------- */
+
+function toggleIpMask() {
+  var m0 = document.querySelectorAll('.masked0'), m1 = document.querySelectorAll('.masked1');
+  var hidden0 = m0.length && m0[0].classList.contains('hidden');
+  for (var i = 0; i < m0.length; i++) m0[i].classList.toggle('hidden', !hidden0);
+  for (var j = 0; j < m1.length; j++) m1[j].classList.toggle('hidden', hidden0);
+}
+
+function ad_close(el) {
+  if (el) el.style.display = 'none';
+}
+
+function show_terminal() {
+  document.getElementById('terminal-container').style.display = 'block';
+  document.getElementById('terminal-frame').innerHTML =
+    '<pre style="margin:0; white-space:pre-wrap;">root@live-server:~$ ping 116.203.198.13\n' +
+    'PING 116.203.198.13 (116.203.198.13) 56(84) bytes of data.\n' +
+    '64 bytes from 116.203.198.13: icmp_seq=1 ttl=54 time=18.3 ms\n' +
+    '64 bytes from 116.203.198.13: icmp_seq=2 ttl=54 time=17.9 ms\n' +
+    '64 bytes from 116.203.198.13: icmp_seq=3 ttl=54 time=18.1 ms\n' +
+    '^C\n--- 116.203.198.13 ping statistics ---\n' +
+    '3 packets transmitted, 3 received, 0% packet loss\n' +
+    'root@live-server:~$ </pre>';
+}
+
+function hide_terminal() {
+  document.getElementById('terminal-container').style.display = 'none';
+}
+
+var TOOL_TITLES = {
+  info: 'IP info', ping: 'Ping server', http: 'HTTP server',
+  tcp: 'TCP port', udp: 'UDP port', dns: 'DNS server'
+};
+
+function switch_tool(tool, btn) {
+  var btns = document.querySelectorAll('.buttons-old .action_btn');
+  for (var i = 0; i < btns.length; i++) btns[i].classList.remove('active_btn');
+  btn.classList.add('active_btn');
+
+  if (live.available) {
+    if (tool === 'info') { show_fleet_info(btn); return; }
+    var target = document.getElementById('hostip').value || TARGET_IP;
+    var port = 0;
+    if (tool === 'tcp' || tool === 'udp') {
+      var inp = prompt('Port to check:', '443');
+      if (inp === null) return;
+      port = parseInt(inp, 10) || 0;
+      if (port < 1 || port > 65535) { alert('Invalid port'); return; }
+    }
+    // reset header sort indicator like a fresh check
+    var prev = document.querySelector('table.ping thead th.dir-u, table.ping thead th.dir-d');
+    if (prev) prev.classList.remove('dir-u', 'dir-d');
+    var th0 = document.querySelector('table.ping thead th[data-col="location"]');
+    th0.classList.add('dir-u');
+    sort_state = { col: 'location', dir: 'u' };
+    run_check(tool, target, port);
+    return;
+  }
+
+  current_tool = tool;
+  var host = document.getElementById('hostip').value || TARGET_IP;
+  document.getElementById('page_title').innerHTML =
+    TOOL_TITLES[tool] + ' <div class="inline-block"><span class="break-all bg-neutral-200 dark:bg-zinc-600 px-1">' + host + '</span></div>';
+  // reset header sort indicator like a fresh check
+  var prev2 = document.querySelector('table.ping thead th.dir-u, table.ping thead th.dir-d');
+  if (prev2) prev2.classList.remove('dir-u', 'dir-d');
+  var th0b = document.querySelector('table.ping thead th[data-col="location"]');
+  th0b.classList.add('dir-u');
+  sort_state = { col: 'location', dir: 'u' };
+  build_table();
+  if (tool === 'info') fill_info();
+  else start_fill(tool);
+}
+
+function fill_info() {
+  // Info tab: summary block instead of the per-node table
+  var tbody = document.getElementById('nodes_tbody');
+  tbody.innerHTML = '<tr><td colspan="4"><table class="table-auto w-full">' +
+    '<tr><td>IP address</td><td>' + TARGET_IP + '</td></tr>' +
+    '<tr><td>Country</td><td>Germany</td></tr>' +
+    '<tr><td>Region</td><td>Bavaria</td></tr>' +
+    '<tr><td>City</td><td>Nuremberg</td></tr>' +
+    '<tr><td>ASN</td><td>AS24940 Hetzner Online GmbH</td></tr>' +
+    '</table></td></tr>';
+}
+
+/* ---------- boot ---------- */
+
+document.addEventListener('DOMContentLoaded', async function () {
+  if (await detect_live()) {
+    await boot_live();
+  } else {
+    // offline demo: simulated data, works from file://
+    build_table();
+    start_fill('ping');
+  }
+});
+
+/* ---------- live mode (talks to the Go backend when served by it) ---------- */
+
+var live = {
+  available: false,
+  checkId: null,
+  pollTimer: null,
+  tool: 'ping',
+  target: '116.203.198.13',
+  port: 0,
+  rows: {},   // node_id -> [flag, loc, node_id, ip, dc, isp, asn]
+  order: []   // node ids in current display order
+};
+
+function api(path, opts) {
+  return fetch(path, opts).then(function (r) {
+    return r.json().then(function (j) {
+      if (!r.ok) throw new Error(j && j.error ? j.error : 'HTTP ' + r.status);
+      return j;
+    });
+  });
+}
+
+async function detect_live() {
+  try {
+    var h = await api('/api/health');
+    live.available = !!(h && h.status === 'ok');
+  } catch (e) {
+    live.available = false;
+  }
+  return live.available;
+}
+
+async function boot_live() {
+  // connected-nodes badge in the donate banner
+  api('/api/health').then(function (h) {
+    var el = document.getElementById('live-nodes-count');
+    if (el) el.textContent = h.connected_nodes;
+  }).catch(function () {});
+
+  var params = new URLSearchParams(location.search);
+  var report = params.get('report');
+  if (report) {
+    load_report(report);
+    return;
+  }
+  run_check('ping', document.getElementById('hostip').value || '116.203.198.13', 0);
+}
+
+function set_live_title(tool, target, port) {
+  var names = { info: 'IP info', ping: 'Ping server', http: 'HTTP server', tcp: 'TCP port', udp: 'UDP port', dns: 'DNS server' };
+  var t = (names[tool] || tool) + ' ';
+  if ((tool === 'tcp' || tool === 'udp') && port) t += port + ' / ';
+  t += '<div class="inline-block"><span class="break-all bg-neutral-200 dark:bg-zinc-600 px-1">' + escapeHtml(target) + '</span></div>';
+  document.getElementById('page_title').innerHTML = t;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function run_check(tool, target, port) {
+  clear_live();
+  live.tool = tool;
+  live.target = target;
+  live.port = port || 0;
+  set_live_title(tool, target, live.port);
+
+  api('/api/check', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ probe: tool, target: target, port: live.port })
+  }).then(function (resp) {
+    live.checkId = resp.request_id;
+    poll_report();
+  }).catch(function (e) {
+    show_live_error(e.message);
+  });
+}
+
+function load_report(id) {
+  clear_live();
+  live.checkId = id;
+  poll_report(true);
+}
+
+function clear_live() {
+  if (live.pollTimer) { clearTimeout(live.pollTimer); live.pollTimer = null; }
+  live.checkId = null;
+  live.rows = {};
+  live.order = [];
+}
+
+function poll_report(immediate) {
+  live.pollTimer = setTimeout(function () {
+    api('/api/check/' + live.checkId).then(function (rep) {
+      render_report(rep);
+      if (rep.check && rep.check.status !== 'done') poll_report();
+    }).catch(function () {
+      poll_report(); // transient error — keep polling
+    });
+  }, immediate ? 0 : 1200);
+}
+
+function render_report(rep) {
+  if (rep.check) {
+    set_live_title(rep.check.probe, rep.check.target, live.port);
+  }
+  var nodes = rep.nodes || [];
+  // rebuild rows only when the node set changes (keeps preloaders stable)
+  var changed = nodes.length !== live.order.length;
+  if (!changed) {
+    for (var i = 0; i < nodes.length; i++) {
+      if (live.order[i] !== nodes[i].node_id) { changed = true; break; }
+    }
+  }
+  if (changed) {
+    live.rows = {};
+    live.order = [];
+    var html = '';
+    for (var j = 0; j < nodes.length; j++) {
+      var n = nodes[j];
+      var loc = (n.location.country || 'Unknown') + ', ' + (n.location.city || '');
+      var row = [n.location.country_code || 'xx', loc, n.node_id, '', '', n.location.isp || '', n.location.asn || ''];
+      live.rows[n.node_id] = row;
+      live.order.push(n.node_id);
+      html += row_html(row);
+    }
+    document.getElementById('nodes_tbody').innerHTML = html;
+  }
+  update_live_cells(nodes);
+}
+
+function update_live_cells(nodes) {
+  for (var i = 0; i < nodes.length; i++) {
+    var n = nodes[i];
+    var row = live.rows[n.node_id];
+    if (row && n.data && n.data.ip) row[3] = n.data.ip;
+
+    var res = document.getElementById('result_' + cssEsc(n.node_id));
+    var rtt = document.getElementById('result_rtt_' + cssEsc(n.node_id));
+    var ip = document.getElementById('result_ip_' + cssEsc(n.node_id));
+    if (!res || n.status === 'pending' || n.status === 'sent') continue; // keep the preloader
+
+    res.innerHTML = '<div>' + fmt_live_result(n) + '</div>';
+    rtt.innerHTML = '<div>' + fmt_live_rtt(n) + '</div>';
+    ip.textContent = (n.data && n.data.ip) || '';
+  }
+}
+
+function cssEsc(s) {
+  return s.replace(/([^a-zA-Z0-9_])/g, '\\$1');
+}
+
+function errSpan(text, full) {
+  var t = String(text || '');
+  var shown = t.length > 60 ? t.slice(0, 60) + '…' : t;
+  var title = full ? ' title="' + escapeHtml(t) + '"' : '';
+  return '<span class="error"' + title + '>' + escapeHtml(shown) + '</span>';
+}
+
+function fmt_live_result(n) {
+  var d = n.data || {};
+  if (n.status === 'timeout') return errSpan('timeout');
+  if (n.status === 'error') {
+    return errSpan(d.received != null ? d.received + ' / ' + d.total : '0 / 0', true);
+  }
+  switch (live.tool) {
+    case 'ping': return (d.received != null ? d.received + ' / ' + d.total : '—');
+    case 'http': return d.status_code ? d.status_code + ' OK' : '—';
+    case 'tcp':  return 'Connected';
+    case 'udp':  return 'Reachable';
+    case 'dns':  return d.ip || (d.records && d.records[0]) || '—';
+  }
+  return '—';
+}
+
+function fmt_live_rtt(n) {
+  var d = n.data || {};
+  if (n.status === 'error' || n.status === 'timeout') return errSpan(n.error || 'no response', true);
+  switch (live.tool) {
+    case 'ping':
+      return d.min_ms != null ? d.min_ms.toFixed(1) + ' / ' + d.avg_ms.toFixed(1) + ' / ' + d.max_ms.toFixed(1) + ' ms' : '';
+    case 'http':
+      return d.time_ms != null ? (d.time_ms / 1000).toFixed(3) + ' s' : '';
+    case 'tcp':
+    case 'udp':
+      return d.time_ms != null ? d.time_ms.toFixed(1) + ' ms' : '';
+    case 'dns':
+      return d.time_ms != null ? d.time_ms.toFixed(1) + ' ms' : '';
+  }
+  return '';
+}
+
+function show_live_error(msg) {
+  document.getElementById('nodes_tbody').innerHTML =
+    '<tr><td colspan="4"><span class="error">' + escapeHtml(msg) + '</span></td></tr>';
+}
+
+function show_fleet_info(btn) {
+  set_live_title('info', 'connected nodes', 0);
+  api('/api/nodes').then(function (list) {
+    if (!list.length) {
+      show_live_error('No active nodes yet — be the first to donate one!');
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < list.length; i++) {
+      var n = list[i];
+      html += '<tr><td class="pl-1">' + (i + 1) + '</td>' +
+        '<td class="location whitespace-nowrap"><img class="flag inline" src="images/flags2/' + escapeHtml(n.country_code) + '.svg" alt="" /> ' + escapeHtml(n.country + ', ' + n.city) + '</td>' +
+        '<td class="pl-1">' + escapeHtml(n.isp || '') + '</td>' +
+        '<td class="pl-1">' + escapeHtml(n.asn || '') + '</td></tr>';
+    }
+    document.getElementById('nodes_tbody').innerHTML =
+      '<tr><th class="pl-1">#</th><th class="pl-1">Location</th><th class="pl-1">ISP</th><th class="pl-1">ASN</th></tr>' + html;
+  }).catch(function (e) { show_live_error(e.message); });
+}

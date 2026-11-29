@@ -1,0 +1,26 @@
+# build output
+bin/
+dist/
+*.db
+*.db.lock
+server.pid
+
+# android
+client-android/local.properties
+client-android/.gradle/
+client-android/build/
+client-android/app/build/
+# the Go agent binary is a build artifact (CI/README regenerates it)
+client-android/app/src/main/jniLibs/
+*.apk.idsig
+
+# go
+*.test
+coverage.out
+
+# project-local
+_ref/
+demo/
+node_modules/
+.zcode/
+client-android/.kotlin/
