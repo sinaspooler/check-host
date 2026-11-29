@@ -51,7 +51,10 @@ func TestXraySelftestLoopback(t *testing.T) {
 	// the latest XTLS/Xray-core release (the production lookup, not a stub).
 	core, err := xray.FindCore(ctx, *xrayPathFlag)
 	if err != nil {
-		t.Fatalf("xray core unavailable (GitHub download failed and no pre-downloaded binary in %s): %v", xray.CoreDir(), err)
+		// environment-dependent: needs a core binary (or GitHub reachability).
+		// CI runners get rate-limited (403) on the releases API, so skip
+		// instead of failing the whole suite.
+		t.Skipf("xray core unavailable (GitHub download failed and no pre-downloaded binary in %s), skipping selftest: %v", xray.CoreDir(), err)
 	}
 	t.Logf("xray core: %s", core)
 

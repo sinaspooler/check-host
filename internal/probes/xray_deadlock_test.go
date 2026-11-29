@@ -53,7 +53,10 @@ func TestXrayCoreEarlyExitDoesNotDeadlock(t *testing.T) {
 	if *xrayPathFlag == "" {
 		core, err := xray.FindCore(ctx, "") // real config dir / one-time download
 		if err != nil {
-			t.Fatalf("xray core unavailable: %v", err)
+			// environment-dependent: needs a core binary (or GitHub reachability).
+			// CI runners get rate-limited (403) on the releases API, so skip
+			// instead of failing the whole suite.
+			t.Skipf("xray core unavailable, skipping deadlock regression test: %v", err)
 		}
 		coreDir := filepath.Join(isolated, "xray")
 		if err := os.MkdirAll(coreDir, 0o700); err != nil {
