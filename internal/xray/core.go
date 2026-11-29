@@ -104,12 +104,32 @@ func EnsureCore(ctx context.Context) (string, error) {
 		}
 	}
 
-	asset, err := latestCoreAsset(ctx)
-	if err != nil {
-		return "", fmt.Errorf("locating Xray-core release failed: %v — install it manually and point -xray-path / CH_XRAY_PATH at the binary", err)
-	}
-	if err := downloadCore(ctx, asset, dir); err != nil {
-		return "", fmt.Errorf("downloading Xray-core failed: %v — install it manually and point -xray-path / CH_XRAY_PATH at the binary", err)
+	if mirror := strings.TrimRight(os.Getenv("CH_XRAY_MIRROR"), "/"); mirror != "" {
+		// A mirror serves the release assets verbatim (e.g. a local cache of
+		// github.com/XTLS/Xray-core/releases/download/<tag>/). Asset names are
+		// deterministic per platform, so the releases API — rate-limited and
+		// often unreachable exactly where mirrors are needed — is skipped.
+		var lastErr error
+		downloaded := false
+		for _, name := range assetNames() {
+			if err := downloadCore(ctx, mirror+"/"+name, dir); err != nil {
+				lastErr = err
+				continue
+			}
+			downloaded = true
+			break
+		}
+		if !downloaded {
+			return "", fmt.Errorf("downloading Xray-core from mirror %s failed: %v — install it manually and point -xray-path / CH_XRAY_PATH at the binary", mirror, lastErr)
+		}
+	} else {
+		asset, err := latestCoreAsset(ctx)
+		if err != nil {
+			return "", fmt.Errorf("locating Xray-core release failed: %v — install it manually and point -xray-path / CH_XRAY_PATH at the binary", err)
+		}
+		if err := downloadCore(ctx, asset, dir); err != nil {
+			return "", fmt.Errorf("downloading Xray-core failed: %v — install it manually and point -xray-path / CH_XRAY_PATH at the binary", err)
+		}
 	}
 	for _, name := range coreBinaryNames() {
 		if p := filepath.Join(dir, name); fileExists(p) {
