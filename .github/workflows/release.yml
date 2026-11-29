@@ -102,6 +102,7 @@ jobs:
         run: |
           mkdir -p dist
           find dist-all -type f -exec cp {} dist/ \;
+          mv dist/app-debug.apk dist/check-host-node-android.apk 2>/dev/null || true
           ls -la dist/
       - name: Create release
         env:
