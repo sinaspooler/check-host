@@ -132,7 +132,10 @@ fi
 # ---- architecture -------------------------------------------------------
 case "$(uname -m)" in
   x86_64|amd64)  ARCH=amd64 ;;
-  aarch64|arm64) ARCH=arm64 ;;
+  aarch64|arm64)
+    echo "ERROR: no release asset for arm64 yet — only check-host-server-linux-amd64 is published." >&2
+    echo "Either build from source (go build ./cmd/server) or run this on an amd64 host." >&2
+    exit 1 ;;
   *)
     echo "ERROR: no release asset for architecture '$(uname -m)'." >&2
     echo "Server assets published: check-host-server-linux-amd64 (arm64 may follow)." >&2

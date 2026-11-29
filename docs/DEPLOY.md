@@ -137,8 +137,8 @@ ufw allow 80,443/tcp
 firewall-cmd --permanent --add-service={http,https}
 firewall-cmd --reload
 
-# Alpine (iptables)
-apk add iptables
+# Alpine (iptables) — the OpenRC script lives in a subpackage:
+apk add iptables iptables-openrc
 iptables -A INPUT -p tcp -m multiport --dports 80,443 -j ACCEPT
 # persist across reboots:
 /etc/init.d/iptables save && rc-update add iptables

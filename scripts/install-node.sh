@@ -190,9 +190,17 @@ uninstall_node() {
   fi
   if [ -f "$PID_FILE" ]; then
     PID=$(cat "$PID_FILE" 2>/dev/null || true)
-    if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; fi
+    if [ -n "$PID" ]; then
+      # PID files are recycled after a reboot: only kill the process when it
+      # is really ours, never an unrelated one that inherited the id.
+      if [ -r "/proc/$PID/comm" ] && grep -qx "check-host-node" "/proc/$PID/comm" 2>/dev/null; then
+        kill "$PID" 2>/dev/null || true
+        echo "==> stopped fallback process $PID"
+      else
+        echo "==> stale pidfile ($PID is not a check-host-node), left it alone"
+      fi
+    fi
     rm -f "$PID_FILE"
-    echo "==> stopped fallback process"
   fi
   rm -f "$BIN"
   echo "==> removed $BIN"
@@ -313,16 +321,38 @@ EOF
     mkdir -p "$CONF_DIR"
     if [ -f "$PID_FILE" ]; then
       OLD_PID=$(cat "$PID_FILE" 2>/dev/null || true)
-      if [ -n "$OLD_PID" ]; then kill "$OLD_PID" 2>/dev/null || true; fi
+      if [ -n "$OLD_PID" ] && [ -r "/proc/$OLD_PID/comm" ] && grep -qx "check-host-node" "/proc/$OLD_PID/comm" 2>/dev/null; then
+        kill "$OLD_PID" 2>/dev/null || true
+      fi
       sleep 1
     fi
-    if [ -n "$NAME_ARG" ]; then
-      CH_CONFIG_DIR="$CONF_DIR" nohup "$BIN" -server "$SERVER_URL" -name "$NAME_ARG" >>"$LOG_FILE" 2>&1 &
-    else
-      CH_CONFIG_DIR="$CONF_DIR" nohup "$BIN" -server "$SERVER_URL" >>"$LOG_FILE" 2>&1 &
+    # match the systemd/OpenRC privilege model: drop to nobody when we run
+    # as root and nobody exists, so the fallback is not weaker than the
+    # real service managers.
+    RUN_AS=""
+    if [ "$(id -u)" = "0" ] && id nobody >/dev/null 2>&1; then
+      RUN_AS=nobody
+      NOGROUP=$(id -gn nobody 2>/dev/null || echo nogroup)
+      install -d -m 0700 -o nobody -g "$NOGROUP" "$CONF_DIR"
+      # pre-create as root then hand over: nobody cannot write /run or /var/log directly
+      touch "$LOG_FILE" && chown nobody:"$NOGROUP" "$LOG_FILE" 2>/dev/null || true
+      touch "$PID_FILE" && chown nobody:"$NOGROUP" "$PID_FILE" 2>/dev/null || true
     fi
-    echo $! > "$PID_FILE"
-    SERVICE_DESC="nohup fallback (pidfile $PID_FILE)"
+    if [ -n "$RUN_AS" ]; then
+      if [ -n "$NAME_ARG" ]; then
+        su -s /bin/sh "$RUN_AS" -c "CH_CONFIG_DIR='$CONF_DIR' nohup '$BIN' -server '$SERVER_URL' -name '$NAME_ARG' >>'$LOG_FILE' 2>&1 & echo \$! > '$PID_FILE'"
+      else
+        su -s /bin/sh "$RUN_AS" -c "CH_CONFIG_DIR='$CONF_DIR' nohup '$BIN' -server '$SERVER_URL' >>'$LOG_FILE' 2>&1 & echo \$! > '$PID_FILE'"
+      fi
+    else
+      if [ -n "$NAME_ARG" ]; then
+        CH_CONFIG_DIR="$CONF_DIR" nohup "$BIN" -server "$SERVER_URL" -name "$NAME_ARG" >>"$LOG_FILE" 2>&1 &
+      else
+        CH_CONFIG_DIR="$CONF_DIR" nohup "$BIN" -server "$SERVER_URL" >>"$LOG_FILE" 2>&1 &
+      fi
+      echo $! > "$PID_FILE"
+    fi
+    SERVICE_DESC="nohup fallback (pidfile $PID_FILE${RUN_AS:+, user $RUN_AS})"
     STATUS_HINT="tail -f $LOG_FILE"
     echo "==> WARNING: the fallback is not a real service; after a reboot run this installer again."
   fi
