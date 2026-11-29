@@ -44,8 +44,39 @@ runs it. To keep it running forever:
 sudo ./scripts/run-node.sh --service   # installs a systemd unit
 ```
 
-**Android** — install `check-host-node-android.apk` from Releases, enter the server
-URL, press **Start node**. The app keeps a foreground service alive.
+**Linux servers — one-click install** — the installer downloads the binary from
+Releases and registers a real service (systemd, or OpenRC on Alpine, with a
+nohup fallback otherwise). It is idempotent: re-running it updates the binary
+and restarts the service.
+
+Ubuntu / Debian:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/sinaspooler/check-host/v0.3.0/scripts/install-node.sh | sh -s -- --server wss://your-host.example/ws/node
+```
+
+Alpine (busybox `wget` instead of curl):
+
+```sh
+wget -qO- https://raw.githubusercontent.com/sinaspooler/check-host/v0.3.0/scripts/install-node.sh | sh -s -- --server wss://your-host.example/ws/node
+```
+
+Fedora / CentOS / Arch — the same `curl -fsSL … | sh -s -- --server …` one-liner
+as Ubuntu/Debian.
+
+`--name my-node` gives the node a display name; `--uninstall` (plus `--purge`
+to also wipe the node identity) removes it. The server-side guide — reverse
+proxy, firewall, admin API, geo/xray mirror env vars — lives in
+[docs/DEPLOY.md](docs/DEPLOY.md).
+
+> Security note: the `curl | sh` flow relies on GitHub HTTPS alone — releases
+> do not ship checksum files yet. A future release should add a `checksums.txt`
+> artifact so installers can verify what they download.
+
+**Android** — four APKs are published, one per common ABI (`arm64-v8a`,
+`armeabi-v7a`, `x86_64`, `x86`); take the APK that matches your phone, enter
+the server URL and press **Start node**. The app keeps a foreground service
+alive.
 
 The client stores its identity in `%APPDATA%\check-host-node\config.json`
 (Windows) or `~/.config/check-host-node/config.json` (Linux) and reconnects with the
@@ -77,6 +108,9 @@ GOOS=linux   GOARCH=amd64 go build -o node     ./cmd/client
 # Android: the Go agent is packaged as a native library; no NDK needed
 GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -o client-android/app/src/main/jniLibs/arm64-v8a/libclient.so ./cmd/client
 cd client-android && gradle :app:assembleDebug   # → app-debug.apk
+# since v0.3.0 the Android agent is built for all four common ABIs
+# (GOARCH arm64, arm, amd64, 386 → jniLibs arm64-v8a, armeabi-v7a, x86_64, x86)
+# and CI publishes one APK per ABI
 
 # server
 go build -o server ./cmd/server

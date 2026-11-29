@@ -31,34 +31,65 @@ jobs:
       - name: Build
         env:
           VERSION: ${{ github.ref_name }}
+          # static build: released nodes must also run on musl (Alpine);
+          # the v0.2.1 binary was dynamic-glibc and could not
+          CGO_ENABLED: "0"
         run: |
           go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
             -o "dist/${{ matrix.artifact }}" "./cmd/${{ matrix.cmd }}"
+      - name: Package web UI (server reads ./web from disk, no embed)
+        if: matrix.artifact == 'check-host-server-linux-amd64'
+        run: zip -r check-host-server-web.zip web
+      - uses: actions/upload-artifact@v4
+        if: matrix.artifact == 'check-host-server-linux-amd64'
+        with:
+          name: check-host-server-web
+          path: check-host-server-web.zip
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
           path: dist/${{ matrix.artifact }}
 
   android-agent:
-    name: Android agent binary (arm64)
+    name: Android agent binary (${{ matrix.abi }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a,   goarch: arm64, goarm: ""  }
+          - { abi: armeabi-v7a, goarch: arm,   goarm: "7" }
+          - { abi: x86_64,      goarch: amd64, goarm: ""  }
+          - { abi: x86,         goarch: 386,   goarm: ""  }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
-      - name: Build Go agent for Android
+      - name: Build Go agent (${{ matrix.abi }})
         env:
           VERSION: ${{ github.ref_name }}
         run: |
-          mkdir -p client-android/app/src/main/jniLibs/arm64-v8a
-          GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build -trimpath \
-            -ldflags "-s -w -X main.version=${VERSION}" \
-            -o client-android/app/src/main/jniLibs/arm64-v8a/libclient.so ./cmd/client
+          mkdir -p "client-android/app/src/main/jniLibs/${{ matrix.abi }}"
+          export GOARCH=${{ matrix.goarch }} CGO_ENABLED=0
+          [ -n "${{ matrix.goarm }}" ] && export GOARM=${{ matrix.goarm }}
+          # android/arm64 is the only android GOARCH that links internally
+          # without cgo (go/src/internal/platform: android + goarch != arm64
+          # forces external linking — "requires external (cgo) linking" hit
+          # on go1.25 and go1.27 alike). A static linux ELF runs fine on the
+          # android kernel — same fallback the client itself uses for the
+          # Xray core (internal/xray/core.go assetNames). Plan B for a real
+          # GOOS=android on every ABI: the runner's preinstalled NDK
+          # (ANDROID_NDK_LATEST_HOME) with CGO_ENABLED=1 and CC=<ndk>/
+          # toolchains/llvm/prebuilt/linux-x86_64/bin/
+          # {aarch64|armv7a|x86_64|i686}-linux-android26-clang.
+          if [ "$GOARCH" = arm64 ]; then export GOOS=android; else export GOOS=linux; fi
+          go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
+            -o "client-android/app/src/main/jniLibs/${{ matrix.abi }}/libclient.so" ./cmd/client
       - uses: actions/upload-artifact@v4
         with:
-          name: android-go-agent
-          path: client-android/app/src/main/jniLibs/arm64-v8a/libclient.so
+          name: android-go-agent-${{ matrix.abi }}
+          path: client-android/app/src/main/jniLibs/${{ matrix.abi }}/libclient.so
 
   apk:
     name: Android APK
@@ -68,24 +99,47 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: android-go-agent
+          name: android-go-agent-arm64-v8a
           path: client-android/app/src/main/jniLibs/arm64-v8a/
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-go-agent-armeabi-v7a
+          path: client-android/app/src/main/jniLibs/armeabi-v7a/
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-go-agent-x86_64
+          path: client-android/app/src/main/jniLibs/x86_64/
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-go-agent-x86
+          path: client-android/app/src/main/jniLibs/x86/
       # The xray probe executes the core from nativeLibraryDir (API 29+ exec
-      # restriction), so package it as a second "native library". Fail-soft:
-      # an APK without libxray.so still works for all other probes.
-      - name: Package Xray core for Android (libxray.so)
+      # restriction), so package it as a second "native library" per ABI.
+      # Asset names mirror internal/xray/core.go assetNames(): Xray-core
+      # publishes android zips only for arm64-v8a and amd64 (== x86_64); the
+      # other ABIs take the linux zips the client itself would fall back to.
+      # Fail-soft per ABI: an APK without libxray.so still works for all
+      # other probes.
+      - name: Package Xray core per ABI (libxray.so)
         run: |
-          curl -fL --retry 2 --max-time 120 -o /tmp/xray-android.zip \
-            https://github.com/XTLS/Xray-core/releases/latest/download/Xray-android-arm64-v8a.zip || true
-          if [ -s /tmp/xray-android.zip ]; then
-            unzip -o -j /tmp/xray-android.zip "Xray" -d client-android/app/src/main/jniLibs/arm64-v8a/ || true
-            [ -f client-android/app/src/main/jniLibs/arm64-v8a/Xray ] && \
-              mv client-android/app/src/main/jniLibs/arm64-v8a/Xray \
-                 client-android/app/src/main/jniLibs/arm64-v8a/libxray.so
-            ls -la client-android/app/src/main/jniLibs/arm64-v8a/
-          else
-            echo "::warning::Xray android core download failed; APK ships without libxray.so"
-          fi
+          declare -A CORES=(
+            [arm64-v8a]=Xray-android-arm64-v8a.zip
+            [x86_64]=Xray-android-amd64.zip
+            [armeabi-v7a]=Xray-linux-arm32-v7a.zip
+            [x86]=Xray-linux-32.zip
+          )
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            dir="client-android/app/src/main/jniLibs/$abi"; mkdir -p "$dir"; asset=${CORES[$abi]}
+            zip="/tmp/$asset"
+            curl -fL --retry 3 --retry-all-errors --max-time 180 -o "$zip" \
+              "https://github.com/XTLS/Xray-core/releases/latest/download/$asset" || { echo "::warning::xray core for $abi unavailable"; continue; }
+            rm -f "$dir/Xray" "$dir/xray"
+            # entry name differs between release generations: "Xray" (old) or "xray" (current)
+            if unzip -o -j "$zip" 'Xray' -d "$dir" 2>/dev/null; then mv "$dir/Xray" "$dir/libxray.so"
+            elif unzip -o -j "$zip" 'xray' -d "$dir" 2>/dev/null; then mv "$dir/xray" "$dir/libxray.so"
+            else echo "::warning::no xray binary inside $asset"; fi
+          done
+          ls -la client-android/app/src/main/jniLibs/*/
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -97,15 +151,35 @@ jobs:
           gradle-version: "9.8.2"
       - name: Accept SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-      - name: Build debug APK (installable, self-signed by debug key)
+      - name: Build debug APKs (installable, self-signed by debug key)
         working-directory: client-android
         run: gradle :app:assembleDebug --no-daemon
         env:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2g"
+      - name: Rename per-ABI APKs
+        working-directory: client-android
+        run: |
+          mkdir -p dist-apk
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            cp "app/build/outputs/apk/debug/app-$abi-debug.apk" "dist-apk/check-host-node-android-$abi.apk"
+          done
+          ls -la dist-apk/
       - uses: actions/upload-artifact@v4
         with:
-          name: check-host-node-android.apk
-          path: client-android/app/build/outputs/apk/debug/app-debug.apk
+          name: check-host-node-android-arm64-v8a
+          path: client-android/dist-apk/check-host-node-android-arm64-v8a.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: check-host-node-android-armeabi-v7a
+          path: client-android/dist-apk/check-host-node-android-armeabi-v7a.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: check-host-node-android-x86_64
+          path: client-android/dist-apk/check-host-node-android-x86_64.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: check-host-node-android-x86
+          path: client-android/dist-apk/check-host-node-android-x86.apk
 
   release:
     name: Publish GitHub Release
@@ -116,11 +190,27 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist-all
+          # Release assets are exactly the check-host-* artifacts. The
+          # android-go-agent-* artifacts are intermediate per-ABI agent
+          # binaries consumed by the apk job - each holds a file named
+          # libclient.so, and flattening them into dist/ used to publish
+          # one ABI-ambiguous libclient.so to the release.
+          pattern: check-host-*
       - name: Collect artifacts
         run: |
           mkdir -p dist
-          find dist-all -type f -exec cp {} dist/ \;
-          mv dist/app-debug.apk dist/check-host-node-android.apk 2>/dev/null || true
+          # every artifact that reaches this step must contribute unique
+          # file names; refuse to overwrite instead of silently flattening
+          # same-named files (review: four libclient.so copies collapsed
+          # into one ambiguous release asset)
+          while IFS= read -r f; do
+            name=$(basename "$f")
+            if [ -e "dist/$name" ]; then
+              echo "ERROR: two artifacts both ship '$name' - not publishing" >&2
+              exit 1
+            fi
+            cp "$f" "dist/$name"
+          done < <(find dist-all -type f)
           ls -la dist/
       - name: Create release
         env:
@@ -133,6 +223,16 @@ jobs:
             --notes "Donated node clients and server binaries.
 
           - **Windows**: check-host-node-windows-amd64.exe (or use scripts/run-node.bat)
-          - **Linux**: check-host-node-linux-amd64 / -arm64 (or use scripts/run-node.sh)
-          - **Android**: check-host-node-android.apk — install, enter server URL, press Start
-          - Server: check-host-server-*-..."
+          - **Linux**: check-host-node-linux-amd64 / -arm64, static (CGO_ENABLED=0), runs on Alpine/musl too (or use scripts/run-node.sh)
+          - **Android**: four ABIs, each ships its own Xray core (libxray.so):
+
+            | APK | ABI | versionCode |
+            |---|---|---|
+            | check-host-node-android-armeabi-v7a.apk | armeabi-v7a | 11 |
+            | check-host-node-android-arm64-v8a.apk | arm64-v8a | 12 |
+            | check-host-node-android-x86.apk | x86 | 13 |
+            | check-host-node-android-x86_64.apk | x86_64 | 14 |
+
+            Install the APK for your device, enter the server URL, press Start.
+          - **Server**: check-host-server-linux-amd64 (+ check-host-server-web.zip: unzip beside the binary; the server reads ./web from disk)
+          "
