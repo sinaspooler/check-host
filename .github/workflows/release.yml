@@ -81,16 +81,13 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
       - name: Build debug APK (installable, self-signed by debug key)
         working-directory: client-android
-        run: |
-          gradle :app:assembleDebug --no-daemon
-          mkdir -p ../../dist
-          cp app/build/outputs/apk/debug/app-debug.apk ../../dist/check-host-node-android.apk
+        run: gradle :app:assembleDebug --no-daemon
         env:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2g"
       - uses: actions/upload-artifact@v4
         with:
           name: check-host-node-android.apk
-          path: dist/check-host-node-android.apk
+          path: client-android/app/build/outputs/apk/debug/app-debug.apk
 
   release:
     name: Publish GitHub Release
