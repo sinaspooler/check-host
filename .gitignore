@@ -24,3 +24,8 @@ demo/
 node_modules/
 .zcode/
 client-android/.kotlin/
+
+# runtime artifacts that ended up here via mis-cwd WSL nohup
+node.pid
+node.log
+*.pid

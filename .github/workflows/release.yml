@@ -153,7 +153,13 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
       - name: Build debug APKs (installable, self-signed by debug key)
         working-directory: client-android
-        run: gradle :app:assembleDebug --no-daemon
+        # maven/aliyun hiccups are transient: one retry after a pause
+        run: |
+          gradle :app:assembleDebug --no-daemon || {
+            echo "first attempt failed — retrying once"
+            sleep 30
+            gradle :app:assembleDebug --no-daemon
+          }
         env:
           GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2g"
       - name: Rename per-ABI APKs
