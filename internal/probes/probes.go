@@ -66,4 +66,5 @@ func Builtins() {
 	Register(&TCPProbe{})
 	Register(&UDPProbe{})
 	Register(&DNSProbe{})
+	Register(&XrayProbe{})
 }

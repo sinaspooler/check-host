@@ -7,21 +7,28 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
+	"net"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/sinaspooler/check-host/internal/proto"
+	"github.com/sinaspooler/check-host/internal/server/geo"
 	"github.com/sinaspooler/check-host/internal/server/hub"
 	"github.com/sinaspooler/check-host/internal/server/store"
 	"github.com/sinaspooler/check-host/internal/server/validate"
+	"github.com/sinaspooler/check-host/internal/xray"
 )
 
 const (
 	defaultMaxNodes = 30
 	checkDeadline   = 45 * time.Second
-	trialPromotion  = 3 // successful tasks before a trial node goes public
+	// xrayDeadline is longer: a tunneled request may include TLS + proxy
+	// handshakes on slow donated nodes.
+	xrayDeadline   = 120 * time.Second
+	trialPromotion = 3 // successful tasks before a trial node goes public
 )
 
 // ErrNoNodes is returned when no live node can serve a check.
@@ -31,14 +38,15 @@ var ErrNoNodes = errors.New("no connected nodes can run this check right now —
 type Dispatcher struct {
 	store *store.Store
 	hub   *hub.Hub
+	gr    *geo.Resolver
 
 	mu      sync.Mutex
 	watched map[string]bool // checks whose deadline timer is armed
 }
 
-// New wires a dispatcher to hub + store.
-func New(st *store.Store, h *hub.Hub) *Dispatcher {
-	d := &Dispatcher{store: st, hub: h, watched: map[string]bool{}}
+// New wires a dispatcher to hub, store and the geo resolver.
+func New(st *store.Store, h *hub.Hub, gr *geo.Resolver) *Dispatcher {
+	d := &Dispatcher{store: st, hub: h, gr: gr, watched: map[string]bool{}}
 	h.SetResultHandler(d.onResult)
 	return d
 }
@@ -48,6 +56,10 @@ func New(st *store.Store, h *hub.Hub) *Dispatcher {
 func (d *Dispatcher) Create(probe, target string, port, maxNodes int, includeTrial bool) (store.Check, []string, error) {
 	if err := validate.Check(probe, target, port); err != nil {
 		return store.Check{}, nil, err
+	}
+	deadline, timeoutMs := checkDeadline, 30000
+	if probe == proto.ProbeXray {
+		deadline, timeoutMs = xrayDeadline, 60000
 	}
 	if maxNodes <= 0 || maxNodes > defaultMaxNodes {
 		maxNodes = defaultMaxNodes
@@ -67,11 +79,13 @@ func (d *Dispatcher) Create(probe, target string, port, maxNodes int, includeTri
 		Status:    "in-progress",
 		CreatedAt: time.Now().UTC(),
 	}
+	if probe == proto.ProbeXray {
+		d.attachXrayMeta(&check, target)
+	}
 	if err := d.store.PutCheck(check); err != nil {
 		return check, nil, err
 	}
 
-	timeoutMs := 30000
 	assigned := make([]string, 0, len(nodes))
 	for _, c := range nodes {
 		task := proto.Task{
@@ -96,8 +110,74 @@ func (d *Dispatcher) Create(probe, target string, port, maxNodes int, includeTri
 		assigned = append(assigned, c.ID)
 	}
 
-	d.armDeadline(id)
+	d.armDeadline(id, deadline)
 	return check, assigned, nil
+}
+
+// attachXrayMeta parses the share link and stores its display metadata
+// (endpoint, resolved server IP, location) on the check. Metadata is
+// best-effort: a failure here must never fail the check itself.
+func (d *Dispatcher) attachXrayMeta(check *store.Check, target string) {
+	cfg, err := xray.ParseShareLink(target)
+	if err != nil {
+		log.Printf("jobs: xray meta parse failed: %v", err)
+		return
+	}
+	ip := ""
+	addrs, err := net.LookupHost(cfg.Host)
+	if err != nil {
+		log.Printf("jobs: xray meta lookup %s failed: %v", cfg.Host, err)
+	} else {
+		ip = firstIPv4(addrs)
+	}
+	loc := d.gr.Resolve(ip)
+	check.Xray = &store.XrayServer{
+		Protocol: cfg.Protocol,
+		Host:     cfg.Host,
+		Port:     cfg.Port,
+		IP:       ip,
+		Location: loc,
+		Remark:   cfg.Remark,
+	}
+}
+
+// firstIPv4 picks the first IPv4 address, falling back to the first entry
+// (same pattern as internal/probes).
+func firstIPv4(addrs []string) string {
+	for _, a := range addrs {
+		if ip := net.ParseIP(a); ip != nil && ip.To4() != nil {
+			return a
+		}
+	}
+	if len(addrs) > 0 {
+		return addrs[0]
+	}
+	return ""
+}
+
+// DisplayTarget is the log-safe display form of a check target: xray share
+// links carry credentials (UUID/password) and must never hit the logs
+// verbatim, so they render as protocol://host:port#remark.
+func DisplayTarget(c store.Check) string {
+	if c.Probe == proto.ProbeXray {
+		return xrayDisplay(c.Xray, c.Target)
+	}
+	return c.Target
+}
+
+// xrayDisplay renders a safe display target for xray checks: the config's
+// protocol://host:port plus remark, never the link's UUID/password. The
+// full share link stays only in the stored check and is not exposed via
+// the public GET report.
+func xrayDisplay(meta *store.XrayServer, fallback string) string {
+	if meta == nil || meta.Host == "" {
+		return fallback
+	}
+	out := fmt.Sprintf("%s://%s:%d", meta.Protocol, meta.Host, meta.Port)
+	if meta.Remark != "" {
+		out += "#" + meta.Remark
+	}
+	return out
 }
 
 // onResult consumes one node result.
@@ -167,7 +247,7 @@ func (d *Dispatcher) maybeFinish(checkID string) {
 	log.Printf("jobs: check %s done (%d node results)", checkID[:8], len(tasks))
 }
 
-func (d *Dispatcher) armDeadline(checkID string) {
+func (d *Dispatcher) armDeadline(checkID string, deadline time.Duration) {
 	d.mu.Lock()
 	if d.watched[checkID] {
 		d.mu.Unlock()
@@ -176,7 +256,7 @@ func (d *Dispatcher) armDeadline(checkID string) {
 	d.watched[checkID] = true
 	d.mu.Unlock()
 
-	time.AfterFunc(checkDeadline, func() {
+	time.AfterFunc(deadline, func() {
 		check, err := d.store.GetCheck(checkID)
 		if err != nil || check.Status != "in-progress" {
 			d.mu.Lock()
@@ -206,6 +286,11 @@ func (d *Dispatcher) Get(checkID string) (*Report, error) {
 	check, err := d.store.GetCheck(checkID)
 	if err != nil {
 		return nil, err
+	}
+	if check.Probe == proto.ProbeXray {
+		// the GET report is public (permalink): show the config's server
+		// endpoint, not the share link with its credentials
+		check.Target = xrayDisplay(check.Xray, check.Target)
 	}
 	tasks, err := d.store.GetTasks(checkID)
 	if err != nil {

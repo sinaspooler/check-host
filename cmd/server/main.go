@@ -37,7 +37,7 @@ func main() {
 
 	gr := geo.New()
 	h := hub.New(st, gr)
-	d := jobs.New(st, h)
+	d := jobs.New(st, h, gr)
 
 	mux := http.NewServeMux()
 
@@ -101,13 +101,15 @@ func main() {
 			httpError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		log.Printf("api: check %s %s %s -> %d nodes", check.ID[:8], check.Probe, check.Target, len(assigned))
+		// xray targets carry credentials: log the masked display form
+		log.Printf("api: check %s %s %s -> %d nodes", check.ID[:8], check.Probe, jobs.DisplayTarget(check), len(assigned))
 		writeJSON(w, map[string]any{
 			"request_id":    check.ID,
 			"probe":         check.Probe,
 			"target":        check.Target,
 			"expected":      len(assigned),
 			"permanent_url": "/?report=" + check.ID,
+			"xray":          check.Xray,
 		})
 	})
 

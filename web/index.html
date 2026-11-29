@@ -84,6 +84,7 @@
               <div><input class="w-full action_btn" type="button" name="tcp" value="TCP port" onclick="switch_tool('tcp', this)" /></div>
               <div><input class="w-full action_btn" type="button" name="udp" value="UDP port" onclick="switch_tool('udp', this)" /></div>
               <div><input class="w-full action_btn" type="button" name="dns" value="DNS" onclick="switch_tool('dns', this)" /></div>
+              <div><input class="w-full action_btn" type="button" name="xray" value="Xray" onclick="switch_tool('xray', this)" /></div>
             </div>
           </form>
         </div>
@@ -172,6 +173,12 @@
             one-click scripts and the APK live in the <a href="https://github.com/sinaspooler/check-host#donate-a-node" target="_blank" rel="noopener">GitHub repo</a>.
             Nodes online right now: <b><span id="live-nodes-count">0</span></b>
             <span class="alccq" onclick="ad_close(this.closest('#donate-banner'))"><img class="w-3 dark:invert" src="images/clobew.svg" /></span>
+          </div>
+
+          <!-- xray config banner (filled by js/app.js for xray checks) -->
+          <div id="xray-banner" class="mb-2 bg-gray-200 dark:bg-zinc-700 py-1 pl-1.5 pr-2 bordez-left-8 border-green-700 vrounded text-sm hidden" style="display:none">
+            <span id="xray-banner-body"></span>
+            <span class="alccq" onclick="ad_close(this.closest('#xray-banner'))"><img class="w-3 dark:invert" src="images/clobew.svg" /></span>
           </div>
 
           <!-- ===== Results table ===== -->

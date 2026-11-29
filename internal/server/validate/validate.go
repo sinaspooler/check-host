@@ -9,13 +9,12 @@ import (
 	"net"
 	"net/url"
 	"strings"
+
+	"github.com/sinaspooler/check-host/internal/xray"
 )
 
 // ErrPrivateTarget is returned for targets inside private networks.
 var ErrPrivateTarget = errors.New("target resolves to a private/loopback address, which donated nodes refuse to probe")
-
-// ErrUnsupportedProbe is returned for probe types this release does not ship.
-var ErrUnsupportedProbe = errors.New("this probe type ships in the next release (xray config testing)")
 
 // SupportedProbes lists the probes this release accepts.
 var SupportedProbes = map[string]bool{
@@ -24,12 +23,13 @@ var SupportedProbes = map[string]bool{
 	"tcp":  true,
 	"udp":  true,
 	"dns":  true,
+	"xray": true,
 }
 
 // Check validates probe + target + port. host may be a hostname or IP.
 func Check(probe, target string, port int) error {
 	if probe == "xray" {
-		return ErrUnsupportedProbe
+		return checkXray(target)
 	}
 	if !SupportedProbes[probe] {
 		return fmt.Errorf("unsupported probe %q", probe)
@@ -66,6 +66,22 @@ func Check(probe, target string, port int) error {
 	}
 
 	return checkHost(host)
+}
+
+// checkXray screens a share-link target: parse it, then run the same host
+// screening as every other probe on the config's server endpoint.
+func checkXray(target string) error {
+	cfg, err := xray.ParseShareLink(target)
+	if err != nil {
+		return fmt.Errorf("invalid share link: %v", err)
+	}
+	if cfg.Host == "" {
+		return errors.New("share link has no server host")
+	}
+	if cfg.Port < 1 || cfg.Port > 65535 {
+		return errors.New("share link port must be 1-65535")
+	}
+	return checkHost(cfg.Host)
 }
 
 func checkHost(host string) error {

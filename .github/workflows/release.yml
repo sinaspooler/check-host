@@ -70,6 +70,22 @@ jobs:
         with:
           name: android-go-agent
           path: client-android/app/src/main/jniLibs/arm64-v8a/
+      # The xray probe executes the core from nativeLibraryDir (API 29+ exec
+      # restriction), so package it as a second "native library". Fail-soft:
+      # an APK without libxray.so still works for all other probes.
+      - name: Package Xray core for Android (libxray.so)
+        run: |
+          curl -fL --retry 2 --max-time 120 -o /tmp/xray-android.zip \
+            https://github.com/XTLS/Xray-core/releases/latest/download/Xray-android-arm64-v8a.zip || true
+          if [ -s /tmp/xray-android.zip ]; then
+            unzip -o -j /tmp/xray-android.zip "Xray" -d client-android/app/src/main/jniLibs/arm64-v8a/ || true
+            [ -f client-android/app/src/main/jniLibs/arm64-v8a/Xray ] && \
+              mv client-android/app/src/main/jniLibs/arm64-v8a/Xray \
+                 client-android/app/src/main/jniLibs/arm64-v8a/libxray.so
+            ls -la client-android/app/src/main/jniLibs/arm64-v8a/
+          else
+            echo "::warning::Xray android core download failed; APK ships without libxray.so"
+          fi
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

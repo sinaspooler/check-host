@@ -38,12 +38,25 @@ type Node struct {
 
 // Check is one user-requested check (e.g. ping 116.203.198.13).
 type Check struct {
-	ID        string    `json:"id"`
-	Probe     string    `json:"probe"`
-	Target    string    `json:"target"`
-	MaxNodes  int       `json:"max_nodes"`
-	Status    string    `json:"status"` // in-progress | done
-	CreatedAt time.Time `json:"created_at"`
+	ID        string      `json:"id"`
+	Probe     string      `json:"probe"`
+	Target    string      `json:"target"`
+	MaxNodes  int         `json:"max_nodes"`
+	Status    string      `json:"status"` // in-progress | done
+	CreatedAt time.Time   `json:"created_at"`
+	Xray      *XrayServer `json:"xray,omitempty"`
+}
+
+// XrayServer holds the share-link metadata shown on xray check reports:
+// the config's server endpoint (never its UUID/password) plus resolved
+// server IP and location.
+type XrayServer struct {
+	Protocol string         `json:"protocol"`
+	Host     string         `json:"host"`
+	Port     int            `json:"port"`
+	IP       string         `json:"ip,omitempty"`
+	Location proto.Location `json:"location,omitempty"`
+	Remark   string         `json:"remark,omitempty"`
 }
 
 // TaskRow is one node's slice of a check.

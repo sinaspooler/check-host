@@ -84,6 +84,13 @@ var DEMO_RTT = {
 };
 
 var TARGET_IP = '116.203.198.13';
+var DEMO_XRAY_SERVER = '147.45.60.14';
+// demo metadata for the xray banner (offline mode; sample share config)
+var DEMO_XRAY_META = {
+  protocol: 'vless', host: 'demo.xray.example.com', port: 443,
+  ip: DEMO_XRAY_SERVER, remark: 'demo-node',
+  location: { country_code: 'us', country: 'USA', city: 'Atlanta' }
+};
 var current_tool = 'ping';
 var fill_timers = [];
 
@@ -101,6 +108,9 @@ function result_data(node, tool) {
   if (tool === 'tcp' || tool === 'udp') {
     var t2 = [(r[0] / 4).toFixed(1), (r[1] / 4).toFixed(1), (r[2] / 4).toFixed(1)].join(' / ') + ' ms';
     return { result: '1 / 1', rtt: t2, ip: TARGET_IP };
+  }
+  if (tool === 'xray') {
+    return { result: '204 OK', rtt: (r[1] * 8).toFixed(1) + ' ms', ip: DEMO_XRAY_SERVER };
   }
   // dns
   return { result: TARGET_IP, rtt: (r[1] / 10).toFixed(1) + ' ms', ip: node[3] };
@@ -203,6 +213,15 @@ function sort_table(th, col) {
   apply_sort();
 }
 
+// rttNumeric extracts the sortable ms value from an rtt cell: rows like
+// "1.2 / 3.4 / 5.6 ms" sort by the middle value, single-value rows
+// (dns, xray: "812 ms") by their only number.
+function rttNumeric(text, fallback) {
+  var parts = String(text).split(' / ');
+  var v = parts.length > 1 ? parseFloat(parts[1]) : parseFloat(text);
+  return v || fallback || 0;
+}
+
 function sort_key(tr) {
   var short = tr.getAttribute('data-short');
   var col = sort_state.col;
@@ -221,7 +240,7 @@ function sort_key(tr) {
       var avg = parseFloat(rttText.split(' / ')[1]) || 99999;
       return recv * 100000 - avg; // more received first, then faster
     }
-    if (col === 'rtt') return parseFloat(rttText.split(' / ')[1]) || 99999;
+    if (col === 'rtt') return rttNumeric(rttText, 99999);
     return (tr.querySelector('td:nth-child(4)') || {}).textContent || '';
   }
 
@@ -236,8 +255,7 @@ function sort_key(tr) {
     return recv2 * 100000 - DEMO_RTT[short][1]; // more received first, then faster
   }
   if (col === 'rtt') {
-    var parts = d.rtt.split(' / ');
-    return parseFloat(parts[1]) || 0;
+    return rttNumeric(d.rtt, 0);
   }
   return d.ip;
 }
@@ -311,7 +329,7 @@ function hide_terminal() {
 
 var TOOL_TITLES = {
   info: 'IP info', ping: 'Ping server', http: 'HTTP server',
-  tcp: 'TCP port', udp: 'UDP port', dns: 'DNS server'
+  tcp: 'TCP port', udp: 'UDP port', dns: 'DNS server', xray: 'Xray test'
 };
 
 function switch_tool(tool, btn) {
@@ -321,6 +339,20 @@ function switch_tool(tool, btn) {
 
   if (live.available) {
     if (tool === 'info') { show_fleet_info(btn); return; }
+    if (tool === 'xray') {
+      var uri = prompt('Paste your share link (vless:// vmess:// trojan:// ss://):');
+      if (uri === null) return;
+      uri = uri.trim();
+      if (!uri) { alert('Share link is required'); return; }
+      // reset header sort indicator like a fresh check
+      var prevX = document.querySelector('table.ping thead th.dir-u, table.ping thead th.dir-d');
+      if (prevX) prevX.classList.remove('dir-u', 'dir-d');
+      var thX = document.querySelector('table.ping thead th[data-col="location"]');
+      thX.classList.add('dir-u');
+      sort_state = { col: 'location', dir: 'u' };
+      run_check('xray', uri, 0);
+      return;
+    }
     var target = document.getElementById('hostip').value || TARGET_IP;
     var port = 0;
     if (tool === 'tcp' || tool === 'udp') {
@@ -349,6 +381,7 @@ function switch_tool(tool, btn) {
   var th0b = document.querySelector('table.ping thead th[data-col="location"]');
   th0b.classList.add('dir-u');
   sort_state = { col: 'location', dir: 'u' };
+  render_xray_banner(tool === 'xray' ? DEMO_XRAY_META : null);
   build_table();
   if (tool === 'info') fill_info();
   else start_fill(tool);
@@ -427,7 +460,7 @@ async function boot_live() {
 }
 
 function set_live_title(tool, target, port) {
-  var names = { info: 'IP info', ping: 'Ping server', http: 'HTTP server', tcp: 'TCP port', udp: 'UDP port', dns: 'DNS server' };
+  var names = { info: 'IP info', ping: 'Ping server', http: 'HTTP server', tcp: 'TCP port', udp: 'UDP port', dns: 'DNS server', xray: 'Xray test' };
   var t = (names[tool] || tool) + ' ';
   if ((tool === 'tcp' || tool === 'udp') && port) t += port + ' / ';
   t += '<div class="inline-block"><span class="break-all bg-neutral-200 dark:bg-zinc-600 px-1">' + escapeHtml(target) + '</span></div>';
@@ -470,6 +503,8 @@ function clear_live() {
   live.checkId = null;
   live.rows = {};
   live.order = [];
+  live.xrayMeta = null;
+  render_xray_banner(null);
 }
 
 function poll_report(immediate) {
@@ -485,7 +520,16 @@ function poll_report(immediate) {
 
 function render_report(rep) {
   if (rep.check) {
+    // permalink views (load_report) never ran switch_tool: take the
+    // formatter set from the report's own probe
+    live.tool = rep.check.probe;
     set_live_title(rep.check.probe, rep.check.target, live.port);
+  }
+  if (rep.check && rep.check.probe === 'xray') {
+    live.xrayMeta = rep.check.xray || null;
+    render_xray_banner(live.xrayMeta);
+  } else {
+    render_xray_banner(null);
   }
   var nodes = rep.nodes || [];
   // rebuild rows only when the node set changes (keeps preloaders stable)
@@ -512,6 +556,37 @@ function render_report(rep) {
   update_live_cells(nodes);
 }
 
+// render_xray_banner shows the share-link metadata of the current xray
+// check (server endpoint, IP, location). Without meta (no data yet, or a
+// non-xray check) the banner is hidden.
+function render_xray_banner(meta) {
+  var el = document.getElementById('xray-banner');
+  if (!el) return;
+  if (!meta) {
+    el.classList.add('hidden');
+    el.style.display = 'none';
+    return;
+  }
+  var body = document.getElementById('xray-banner-body');
+  if (!body) return;
+  var cc = meta.location && meta.location.country_code;
+  var flag = (cc && cc !== 'xx')
+    ? '<img class="flag inline" src="images/flags2/' + escapeHtml(cc) + '.svg" alt="' + escapeHtml(cc) + '" /> '
+    : '';
+  var endpoint = escapeHtml(meta.protocol || 'xray') + '://' +
+    escapeHtml(meta.host || '') + ':' + escapeHtml(meta.port || '');
+  var remark = meta.remark ? escapeHtml(meta.remark) + ' — ' : '';
+  var loc = '';
+  if (meta.location && meta.location.country) {
+    loc = ' &middot; Location: ' + escapeHtml(meta.location.country +
+      (meta.location.city ? ', ' + meta.location.city : ''));
+  }
+  body.innerHTML = flag + '<b>' + remark + endpoint + '</b>' +
+    (meta.ip ? ' &middot; Server IP: ' + escapeHtml(meta.ip) : '') + loc;
+  el.classList.remove('hidden');
+  el.style.display = 'block';
+}
+
 function update_live_cells(nodes) {
   for (var i = 0; i < nodes.length; i++) {
     var n = nodes[i];
@@ -525,7 +600,15 @@ function update_live_cells(nodes) {
 
     res.innerHTML = '<div>' + fmt_live_result(n) + '</div>';
     rtt.innerHTML = '<div>' + fmt_live_rtt(n) + '</div>';
-    ip.textContent = (n.data && n.data.ip) || '';
+    if (live.tool === 'xray') {
+      // xray rows show the config's server IP with its country flag
+      var cc = live.xrayMeta && live.xrayMeta.location && live.xrayMeta.location.country_code;
+      ip.innerHTML = (cc && cc !== 'xx'
+        ? '<img class="flag inline" src="images/flags2/' + escapeHtml(cc) + '.svg" alt=""> '
+        : '') + escapeHtml((n.data && n.data.ip) || '');
+    } else {
+      ip.textContent = (n.data && n.data.ip) || '';
+    }
   }
 }
 
@@ -542,6 +625,11 @@ function errSpan(text, full) {
 
 function fmt_live_result(n) {
   var d = n.data || {};
+  if (live.tool === 'xray') {
+    // keep '0 / 0' out of the Result column: xray has no packet counts
+    if (n.status === 'error' || n.status === 'timeout') return errSpan(n.error || 'timeout', true);
+    return 'OK';
+  }
   if (n.status === 'timeout') return errSpan('timeout');
   if (n.status === 'error') {
     return errSpan(d.received != null ? d.received + ' / ' + d.total : '0 / 0', true);
@@ -559,6 +647,11 @@ function fmt_live_result(n) {
 function fmt_live_rtt(n) {
   var d = n.data || {};
   if (n.status === 'error' || n.status === 'timeout') return errSpan(n.error || 'no response', true);
+  if (live.tool === 'xray') {
+    // single tunneled-request delay, like dns — no switch case matches,
+    // so format it here as whole milliseconds
+    return d.time_ms != null ? d.time_ms.toFixed(0) + ' ms' : '';
+  }
   switch (live.tool) {
     case 'ping':
       return d.min_ms != null ? d.min_ms.toFixed(1) + ' / ' + d.avg_ms.toFixed(1) + ' / ' + d.max_ms.toFixed(1) + ' ms' : '';
