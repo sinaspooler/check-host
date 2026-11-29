@@ -3,6 +3,7 @@ package probes
 import (
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,8 +13,10 @@ import (
 )
 
 // PingProbe measures ICMP latency. Unprivileged (UDP) ICMP is tried first;
-// if the OS refuses (common on Windows without elevation), it falls back to
-// timing TCP connects so donated nodes still produce usable latency data.
+// when the OS refuses it but the process holds the rights (root on Linux,
+// elevation on Windows), a privileged raw-socket retry runs — that is how
+// donated nodes usually work — and only then does it fall back to timing
+// TCP connects, so targets with closed ports still get honest ICMP results.
 type PingProbe struct{}
 
 func (PingProbe) Name() string { return proto.ProbePing }
@@ -25,10 +28,19 @@ func (PingProbe) Run(task proto.Task) (proto.ProbeData, error) {
 	}
 	timeout := timeoutOf(task, 15*time.Second)
 
-	data, icmpErr := icmpPing(task.Target, count, timeout)
+	data, icmpErr := icmpPing(task.Target, count, timeout, false)
 	if icmpErr == nil {
 		data.Method = "icmp"
 		return data, nil
+	}
+	// permission-style refusals are worth a privileged retry: nodes donate
+	// their machine and very often run the agent as root (systemd units,
+	// our installers, WSL root) — check-host.net nodes do the same.
+	if looksLikePermissionDenied(icmpErr) {
+		if data, err := icmpPing(task.Target, count, timeout, true); err == nil {
+			data.Method = "icmp"
+			return data, nil
+		}
 	}
 	data, tcpErr := tcpPing(task.Target, count, timeout)
 	if tcpErr == nil {
@@ -38,11 +50,32 @@ func (PingProbe) Run(task proto.Task) (proto.ProbeData, error) {
 	return proto.ProbeData{}, fmt.Errorf("icmp: %v; tcp fallback: %v", icmpErr, tcpErr)
 }
 
-func icmpPing(target string, count int, timeout time.Duration) (proto.ProbeData, error) {
+// looksLikePermissionDenied matches the OS-level refusals that a privileged
+// (raw-socket) retry could actually cure.
+func looksLikePermissionDenied(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	for _, marker := range []string{
+		"permission denied",    // Linux / pro-bing UDP socket
+		"not permitted",        // EPERM wording
+		"operation not allowed", // EPERM wording (netlink)
+		"access is denied",     // Windows
+		"no implementation for it exists", // Windows: UDP ICMP sockets disabled
+	} {
+		if strings.Contains(strings.ToLower(msg), marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func icmpPing(target string, count int, timeout time.Duration, privileged bool) (proto.ProbeData, error) {
 	pinger := probing.New(target)
 	pinger.Count = count
 	pinger.Timeout = timeout
-	pinger.SetPrivileged(false) // unprivileged UDP ping where the OS allows it
+	pinger.SetPrivileged(privileged)
 	pinger.Interval = 200 * time.Millisecond
 
 	if err := pinger.Run(); err != nil {

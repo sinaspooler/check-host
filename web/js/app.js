@@ -332,6 +332,9 @@ var TOOL_TITLES = {
   tcp: 'TCP port', udp: 'UDP port', dns: 'DNS server', xray: 'Xray test'
 };
 
+// share links pasted into the host input are an Xray check, not ping/http/…
+var SHARE_LINK_RE = /^(vless|vmess|trojan|ss):\/\//i;
+
 function switch_tool(tool, btn) {
   var btns = document.querySelectorAll('.buttons-old .action_btn');
   for (var i = 0; i < btns.length; i++) btns[i].classList.remove('active_btn');
@@ -339,11 +342,18 @@ function switch_tool(tool, btn) {
 
   if (live.available) {
     if (tool === 'info') { show_fleet_info(btn); return; }
+    var inputVal = (document.getElementById('hostip').value || '').trim();
     if (tool === 'xray') {
-      var uri = prompt('Paste your share link (vless:// vmess:// trojan:// ss://):');
+      // a share link already sitting in the input field is used as-is
+      var uri = SHARE_LINK_RE.test(inputVal) ? inputVal
+        : prompt('Paste your share link (vless:// vmess:// trojan:// ss://):');
       if (uri === null) return;
-      uri = uri.trim();
+      uri = (uri || '').trim();
       if (!uri) { alert('Share link is required'); return; }
+      if (!SHARE_LINK_RE.test(uri)) {
+        alert('That does not look like a share link (vless:// vmess:// trojan:// ss://).');
+        return;
+      }
       // reset header sort indicator like a fresh check
       var prevX = document.querySelector('table.ping thead th.dir-u, table.ping thead th.dir-d');
       if (prevX) prevX.classList.remove('dir-u', 'dir-d');
@@ -353,7 +363,11 @@ function switch_tool(tool, btn) {
       run_check('xray', uri, 0);
       return;
     }
-    var target = document.getElementById('hostip').value || TARGET_IP;
+    if (SHARE_LINK_RE.test(inputVal)) {
+      alert('That looks like an Xray share link — use the Xray button instead of ' + tool + '.');
+      return;
+    }
+    var target = inputVal || TARGET_IP;
     var port = 0;
     if (tool === 'tcp' || tool === 'udp') {
       var inp = prompt('Port to check:', '443');

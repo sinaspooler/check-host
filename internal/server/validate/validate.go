@@ -16,6 +16,21 @@ import (
 // ErrPrivateTarget is returned for targets inside private networks.
 var ErrPrivateTarget = errors.New("target resolves to a private/loopback address, which donated nodes refuse to probe")
 
+// shareLinkSchemes are the Xray/share-link schemes. Pasting one into a
+// host-based check is a user mistake with an easy fix: use the Xray check.
+var shareLinkSchemes = []string{"vless://", "vmess://", "trojan://", "ss://"}
+
+// shareLinkTarget reports whether target opens with a share-link scheme.
+func shareLinkTarget(target string) bool {
+	lower := strings.ToLower(target)
+	for _, s := range shareLinkSchemes {
+		if strings.HasPrefix(lower, s) {
+			return true
+		}
+	}
+	return false
+}
+
 // SupportedProbes lists the probes this release accepts.
 var SupportedProbes = map[string]bool{
 	"ping": true,
@@ -41,6 +56,9 @@ func Check(probe, target string, port int) error {
 	if port < 0 || port > 65535 {
 		return errors.New("invalid port")
 	}
+	if shareLinkTarget(target) {
+		return fmt.Errorf("this looks like an Xray share link — pick the Xray check instead of %q", probe)
+	}
 
 	host := target
 	switch probe {
@@ -51,6 +69,9 @@ func Check(probe, target string, port int) error {
 		u, err := url.Parse(target)
 		if err != nil || u.Host == "" {
 			return fmt.Errorf("bad url %q", target)
+		}
+		if scheme := strings.ToLower(u.Scheme); scheme != "http" && scheme != "https" {
+			return fmt.Errorf("HTTP check needs an http:// or https:// URL, got %q", scheme+"://")
 		}
 		host = u.Host
 		if h, _, err := net.SplitHostPort(host); err == nil && h != "" {
